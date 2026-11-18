@@ -27,7 +27,8 @@ Success: the user can run every item of a randomized sheet on the real bench qui
 
 ### 1. Virtual bench (browser app)
 
-- Location `~/responsi-junpro/app/`. Plain HTML/CSS/JS ES modules with no build step and no install. Opened via a tiny local static server, started by a double-click launcher (ES modules don't load from `file://`). Gets a pinboard pin.
+- Location `~/responsi-junpro/app/`. Plain HTML/CSS/JS ES modules with no build step and no install. Opened via a tiny local static server (`python -m http.server`), started by a double-click launcher (ES modules don't load from `file://`). The launcher opens it in an **Edge app-mode window** (`msedge --app=http://localhost:<port>/`): own window and taskbar icon, no tabs or address bar. Desktop shortcut and pinboard pin.
+- Architecture: three layers (engine → instrument UI → exam/practice). No backend; exam history lives in `localStorage`. Electron packaging is deliberately skipped; the code stays wrapper-agnostic, so it can be added later if a shareable `.exe` is ever wanted.
 - **Scope panel (DCS-1102B):**
   - CH1/CH2 menus: coupling DC/AC/GND, probe ×1/×10, invert, bandwidth limit.
   - V/div and time/div knobs, position knobs, trigger (source, edge, level, Auto/Normal), Run/Stop, Autoset.
