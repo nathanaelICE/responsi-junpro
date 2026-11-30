@@ -1,11 +1,12 @@
 // Pure checkers: check(paperId, bench, answers) → [{ id, label, ok, reason }].
 // They read only the bench, the typed answers and the engine's truth helpers. Reasons are in
-// English and never print a truth value: they say "too high"/"too low" and by roughly how much.
+// English and never let the user back out a truth value: they say only "too high"/"too low",
+// "slightly" (within 25 %) or "far off".
 // Numbers that come from the sheet itself (3.5 V, 1 kHz, 180°) or from the user's own entries
 // and settings may be quoted.
 
 import * as E from '../engine/index.js';
-import { parseNum, parseList, eng } from './parse.js';
+import { parseNum, parseNums, parseList, eng } from './parse.js';
 
 /** Tolerances (see .superpowers/sdd/task-M3-report.md for why each one). */
 export const TOL = {
@@ -24,12 +25,21 @@ export const TOL = {
   pctAbs: 0.5,         // %Δ arithmetic: absolute slack in percentage points …
   pctRel: 0.02,        // … or 2 % of the expected value, whichever is larger
   c1GainLo: 0.4,       // 0.4·va ≤ vb
-  c1GainHi: 0.98,      // vb < va: a follower (≈ 0.99999) must not pass
+  c1GainHi: 0.995,     // vb < va: a follower (≈ 0.99999) must not pass
   partRel: 0.01,       // resistor values vs the nominal kit values
   railAbs: 0.05,       // V
   c4FreqRel: 0.15,     // AFG ω vs 10 · (user's ωc4)
   c4MagRel: 0.15,      // vout/vin at 10 ωc4
   c4DegAbs: 10,        // phase at 10 ωc4
+  slightRel: 0.25,     // reasons: "slightly" below this relative error, else "far off"
+  slightDeg: 25,       // same for phase errors, degrees
+  periodsMin: 1,       // A2 (a): periods on screen
+  periodsMax: 5,
+  screenDiv: 4,        // A2 (a): trace must stay within ±4 div
+  halfPeriodDeg: 10,   // A4 (b): cursor spacing vs T/2, in degrees of one period
+  flatRatio: 1e-3,     // C2/C4: Pk-Pk out / Pk-Pk in below this = flat output
+  flatEntry: 0.01,     // C2/C4: an entry below this counts as "zero" for a flat output
+  kGainMax: 1.1,       // K above this cannot be a plain gain here → read as gain × ωc
 };
 
 const RND = () => 0.5; // acquire() only uses rnd for an untriggered Auto trace, which fails anyway
@@ -41,13 +51,20 @@ const item = (id, label, ok, reason) => ({ id, label, ok: !!ok, reason });
 const near = (a, b, rel) => Math.abs(a / b - 1) <= rel;
 const fmt = (v, d = 3) => String(+Number(v).toPrecision(d));
 
-/** "too high by about 23%" — relative error of entry vs truth without printing the truth. */
+/**
+ * Direction and a coarse band only ("slightly too high" / "far off (too low)"), so the user cannot
+ * back out the truth from the reason.
+ */
 export function offBy(entry, truth) {
   const e = entry / truth - 1;
-  const pct = Math.round(Math.abs(e) * 100);
+  if (!Number.isFinite(e)) return entry > truth ? 'far off (too high)' : 'far off (too low)';
   const dir = e > 0 ? 'too high' : 'too low';
-  if (!Number.isFinite(e)) return 'not comparable';
-  return pct === 0 ? `slightly ${dir}` : `${dir} by about ${pct}%`;
+  return Math.abs(e) < TOL.slightRel ? `slightly ${dir}` : `far off (${dir})`;
+}
+/** Same for an angle error in degrees. */
+export function degOff(e) {
+  const dir = e > 0 ? 'too high (too much lead)' : 'too low (too much lag)';
+  return Math.abs(e) < TOL.slightDeg ? `slightly ${dir}` : `far off: ${dir}`;
 }
 
 // ---------------------------------------------------------------- AFG
@@ -129,75 +146,133 @@ const STATUS_WHY = {
 
 // ---------------------------------------------------------------- measured numbers
 
-/** Read a typed answer: { v } or { err } (err = reason text). */
+/**
+ * Read a typed answer: { vs, v, raw } or { err } (err = reason text). `vs` holds every sensible
+ * reading ("10.000" → [10000, 10]); checks pass when any reading is within tolerance. `v` = vs[0].
+ */
 function num(answers, key, name) {
   const raw = answers?.[key];
   if (raw === undefined || raw === null || String(raw).trim() === '') return { err: `Enter ${name}` };
-  const v = parseNum(raw);
-  if (v === null) return { err: `Cannot read "${raw}" as a number for ${name}` };
-  return { v };
+  const vs = parseNums(raw);
+  if (!vs.length) return { err: `Cannot read "${raw}" as a number for ${name}` };
+  return { vs, v: vs[0], raw: String(raw).trim() };
 }
+/** The reading closest (in ratio) to a reference. */
+const closest = (vs, ref) => vs.reduce((b, v) => (Math.abs(Math.log(Math.abs(v) / ref)) < Math.abs(Math.log(Math.abs(b) / ref)) ? v : b));
+/** " (read "10.000" as 10000)" when the entry had more than one reading. */
+const readNote = (a, v) => (a.vs?.length > 1 ? ` (read "${a.raw}" as ${fmt(v, 6)})` : '');
 
 function wcItem(id, label, answers, key, name, truthW) {
   const a = num(answers, key, name);
   if (a.err) return item(id, label, false, a.err);
-  if (!(a.v > 0)) return item(id, label, false, `${name} must be positive`);
-  if (near(a.v, truthW, TOL.measRel)) return item(id, label, true, `${name} within ${TOL.measRel * 100}% of the true cutoff`);
-  if (near(a.v * 2 * Math.PI, truthW, TOL.measRel)) {
+  const pos = a.vs.filter(v => v > 0);
+  if (!pos.length) return item(id, label, false, `${name} must be positive`);
+  const hit = pos.find(v => near(v, truthW, TOL.measRel));
+  if (hit !== undefined) return item(id, label, true, `${name} within ${TOL.measRel * 100}% of the true cutoff${readNote(a, hit)}`);
+  if (pos.some(v => near(v * 2 * Math.PI, truthW, TOL.measRel))) {
     return item(id, label, false, `${name} looks like a frequency in Hz; the sheet asks for ω in rad/s (ω = 2πf)`);
   }
-  return item(id, label, false, `${name} is ${offBy(a.v, truthW)} (tolerance ${TOL.measRel * 100}%)`);
+  const v = closest(pos, truthW);
+  return item(id, label, false, `${name} is ${offBy(v, truthW)} (tolerance ${TOL.measRel * 100}%)${readNote(a, v)}`);
+}
+
+// ---- K: either definition is accepted (the sheet writes K/(s + ωc) but calls K "gain"), but the
+// same definition must be used for every K in the session (K1…K4).
+
+const K_WC = { K1: 'wc1', K2: 'wc2', K3: 'wc3', K4: 'wc4' };
+const KIND_TEXT = { gain: 'the plain gain vo/vi', product: 'gain × ωc (the K of K/(s + ωc))' };
+
+/**
+ * Which definition an entered K uses, from its size: every circuit here has a plain gain ≤ 1, so a
+ * K above TOL.kGainMax is gain × ωc. (A gain × ωc below 1.1 would need ωc < 1.1/gain rad/s.)
+ */
+export function kKind(text) {
+  const v = parseNum(text);
+  if (v === null || v === 0) return null;
+  return Math.abs(v) > TOL.kGainMax ? 'product' : 'gain';
+}
+
+/** Reason when `key` (of `kind`) and the other entered Ks use different definitions, else null. */
+function kMix(answers, key, kind) {
+  const others = Object.keys(K_WC).filter(k => k !== key && kKind(answers?.[k]) && kKind(answers[k]) !== kind);
+  if (!others.length) return null;
+  const otherKind = kKind(answers[others[0]]);
+  return `${key} is entered as ${KIND_TEXT[kind]} but ${others.join(', ')} ${others.length > 1 ? 'are' : 'is'} ${KIND_TEXT[otherKind]}; use one definition for every K (K1–K4)`;
 }
 
 /**
- * K against the truth. The sheet writes vo/vi = K/(s + ωc) but calls K "gain", so both readings
- * are accepted: the plain low-frequency gain |vo/vi|, or K = gain × ωc (checked through the gain it
- * implies with the user's own ωc, and against gain × true ωc).
+ * K against a reference plain gain `ref` (|vo/vi| at low frequency). The gain × ωc reading is checked
+ * through the gain it implies with the user's own ωc, and against ref × truthW when a true cutoff exists.
  */
-function kItem(id, label, answers, key, name, wcKey, gainAbs, truthW) {
+function kItem(id, label, answers, key, name, ref, truthW) {
   const a = num(answers, key, name);
   if (a.err) return item(id, label, false, a.err);
-  const K = Math.abs(a.v);
-  if (!(K > 0)) return item(id, label, false, `${name} must not be zero`);
+  const Ks = a.vs.map(Math.abs).filter(v => v > 0);
+  if (!Ks.length) return item(id, label, false, `${name} must not be zero`);
   const sign = a.v < 0 ? ' (sign ignored)' : '';
-  if (near(K, gainAbs, TOL.measRel)) return item(id, label, true, `${name} matched as the low-frequency gain vo/vi, within ${TOL.measRel * 100}%${sign}`);
-  const wc = parseNum(answers?.[wcKey]);
-  const implied = wc > 0 ? K / wc : null;
-  if ((implied !== null && near(implied, gainAbs, TOL.measRel)) || near(K, gainAbs * truthW, TOL.measRel)) {
-    return item(id, label, true, `${name} matched as gain × ωc (the K of K/(s + ωc)), within ${TOL.measRel * 100}%${sign}`);
+  const wcs = parseNums(answers?.[K_WC[key]]).filter(v => v > 0);
+  let kind = null, hit = null;
+  for (const K of Ks) {
+    if (near(K, ref, TOL.measRel)) { kind = 'gain'; hit = K; break; }
+    if (wcs.some(w => near(K / w, ref, TOL.measRel)) || (truthW > 0 && near(K, ref * truthW, TOL.measRel))) { kind = 'product'; hit = K; break; }
   }
-  // Neither: report against the reading whose scale is closer.
-  const lg = Math.abs(Math.log(K / gainAbs)), lp = Math.abs(Math.log(K / (gainAbs * truthW)));
-  if (lp < lg) {
-    const off = implied !== null ? offBy(implied, gainAbs) : offBy(K, gainAbs * truthW);
-    return item(id, label, false, `${name} read as gain × ωc: ${off} (tolerance ${TOL.measRel * 100}%)`);
+  if (kind) {
+    const mix = kMix(answers, key, kind);
+    if (mix) return item(id, label, false, mix);
+    return item(id, label, true, `${name} matched as ${KIND_TEXT[kind]}, within ${TOL.measRel * 100}%${sign}${readNote(a, hit)}`);
   }
-  return item(id, label, false, `${name} read as the low-frequency gain vo/vi: ${offBy(K, gainAbs)} (tolerance ${TOL.measRel * 100}%)`);
+  const K = Ks[0];
+  if (K > TOL.kGainMax) {
+    if (!wcs.length && !(truthW > 0)) return item(id, label, false, `${name} looks like gain × ωc; enter ${K_WC[key].replace('wc', 'ωc')} too so the gain it implies can be checked`);
+    const implied = wcs.length ? closest(wcs.map(w => K / w), ref) : K / truthW;
+    return item(id, label, false, `${name} read as gain × ωc: ${offBy(implied, ref)} (tolerance ${TOL.measRel * 100}%)${readNote(a, K)}`);
+  }
+  const v = closest(Ks, ref);
+  return item(id, label, false, `${name} read as the plain gain vo/vi: ${offBy(v, ref)} (tolerance ${TOL.measRel * 100}%)${readNote(a, v)}`);
 }
 
-/** When no linear first-order K/(s+ωc) is well defined, accept any positive entry and say why. */
+/** K when the output is flat (op-amp pinned by its current limit): accept ≈ 0 under either definition. */
+function flatKItem(id, label, answers, key, name) {
+  const a = num(answers, key, name);
+  if (a.err) return item(id, label, false, a.err);
+  const wcs = parseNums(answers?.[K_WC[key]]).filter(v => v > 0);
+  const zero = a.vs.some(K => Math.abs(K) < TOL.flatEntry || wcs.some(w => Math.abs(K) / w < TOL.flatEntry));
+  return item(id, label, zero, zero ? 'Accepted: the output is flat (the LM741 is current-limited by the load), so the low-frequency gain is about 0'
+    : 'far off (too high): the output is flat because the LM741 is current-limited by the load, so vo/vi at low frequency is about 0');
+}
+
+/** ωc when no first-order cutoff exists: accept any positive entry and say why. */
 function lenientItem(id, label, answers, key, name, why) {
   const a = num(answers, key, name);
   if (a.err) return item(id, label, false, a.err);
-  if (!(Math.abs(a.v) > 0)) return item(id, label, false, `${name} must not be zero`);
+  if (!a.vs.some(v => Math.abs(v) > 0)) return item(id, label, false, `${name} must not be zero`);
   return item(id, label, true, `Accepted without comparing: ${why}. Check that your %Δ arithmetic below is consistent`);
 }
 
-/** %Δ = |new − old| / old × 100 from the user's own numbers. */
+/**
+ * %Δ = |new − old| / old × 100 from the user's own numbers. Every reading of ambiguous entries is
+ * tried. For %ΔK, both Ks must use the same definition.
+ */
 function pctItem(id, label, answers, key, name, oldKey, newKey, oldName, newName) {
   const a = num(answers, key, name);
-  const o = parseNum(answers?.[oldKey]), n = parseNum(answers?.[newKey]);
-  if (o === null || n === null) return item(id, label, false, `Enter ${oldName} and ${newName} first`);
-  if (o === 0) return item(id, label, false, `${oldName} is zero, so ${name} is undefined`);
+  const os = parseNums(answers?.[oldKey]), ns = parseNums(answers?.[newKey]);
+  if (!os.length || !ns.length) return item(id, label, false, `Enter ${oldName} and ${newName} first`);
+  if (os.every(o => o === 0)) return item(id, label, false, `${oldName} is zero, so ${name} is undefined`);
+  if (oldKey in K_WC) {
+    const ko = kKind(answers[oldKey]), kn = kKind(answers[newKey]);
+    if (ko && kn && ko !== kn) return item(id, label, false, `${oldName} is ${KIND_TEXT[ko]} but ${newName} is ${KIND_TEXT[kn]}; use the same definition for both`);
+  }
   if (a.err) return item(id, label, false, a.err);
-  const want = (Math.abs(n - o) / Math.abs(o)) * 100;
-  const ok = v => Math.abs(v - want) <= Math.max(TOL.pctAbs, TOL.pctRel * want);
-  if (ok(a.v)) return item(id, label, true, `Consistent with your ${oldName} and ${newName}`);
-  if (a.v < 0 && ok(-a.v)) return item(id, label, false, `The sheet's definition takes the absolute value, so ${name} is not negative`);
-  if (ok(a.v * 100)) return item(id, label, false, `${name} looks like a fraction; multiply by 100 for percent`);
-  if (n !== 0 && Math.abs(a.v - (Math.abs(n - o) / Math.abs(n)) * 100) <= Math.max(TOL.pctAbs, TOL.pctRel * want)) {
+  const pairs = os.filter(o => o !== 0).flatMap(o => ns.map(n => ({ o, n, want: (Math.abs(n - o) / Math.abs(o)) * 100 })));
+  const tol = w => Math.max(TOL.pctAbs, TOL.pctRel * w);
+  const any = f => pairs.some(p => a.vs.some(v => f(v, p)));
+  if (any((v, p) => Math.abs(v - p.want) <= tol(p.want))) return item(id, label, true, `Consistent with your ${oldName} and ${newName}`);
+  if (any((v, p) => v < 0 && Math.abs(-v - p.want) <= tol(p.want))) return item(id, label, false, `The sheet's definition takes the absolute value, so ${name} is not negative`);
+  if (any((v, p) => Math.abs(v * 100 - p.want) <= tol(p.want))) return item(id, label, false, `${name} looks like a fraction; multiply by 100 for percent`);
+  if (any((v, p) => p.n !== 0 && Math.abs(v - (Math.abs(p.n - p.o) / Math.abs(p.n)) * 100) <= tol(p.want))) {
     return item(id, label, false, `You divided by ${newName}; the sheet divides by ${oldName}`);
   }
+  const { o, n, want } = pairs[0];
   return item(id, label, false, `From your ${oldName} = ${fmt(o, 4)} and ${newName} = ${fmt(n, 4)}, |${newName} − ${oldName}|/${oldName} × 100 = ${fmt(want, 3)}%, not ${fmt(a.v, 4)}%`);
 }
 
@@ -266,6 +341,25 @@ function paperA1(bench) {
   ];
 }
 
+/**
+ * Why channel `ch`'s trace is not a sensible display, or null: TOL.periodsMin…periodsMax periods
+ * across the 10 divisions, and the whole trace inside the ±4 div screen.
+ */
+function displayProblem(bench, acq, ch) {
+  const f = bench.afg.ch[0].freq, tdiv = bench.scope.tdiv;
+  const periods = E.DIV_X * tdiv * f;
+  const tdivText = eng(tdiv, 's/div');
+  if (periods < TOL.periodsMin) return `Less than one period on screen at ${tdivText}; turn TIME/DIV (SCALE) up so ${TOL.periodsMin}–${TOL.periodsMax} periods show`;
+  if (periods > TOL.periodsMax) return `About ${Math.round(periods)} periods crowd the screen at ${tdivText}; turn TIME/DIV (SCALE) down so ${TOL.periodsMin}–${TOL.periodsMax} periods show`;
+  const tr = acq.traces?.[ch];
+  if (!tr) return `No ${chName(ch)} trace on screen`;
+  let hi = -Infinity, lo = Infinity;
+  for (const y of tr.y) { if (y > hi) hi = y; if (y < lo) lo = y; }
+  if (tr.clipped || hi > TOL.screenDiv + 1e-6) return `The top of the ${chName(ch)} trace is off the screen; adjust ${chName(ch)} POSITION (or VOLTS/DIV)`;
+  if (lo < -TOL.screenDiv - 1e-6) return `The bottom of the ${chName(ch)} trace is off the screen; adjust ${chName(ch)} POSITION (or VOLTS/DIV)`;
+  return null;
+}
+
 function paperA2(bench) {
   const { acq, steady } = acquisition(bench);
   const setup = [
@@ -276,15 +370,20 @@ function paperA2(bench) {
   ];
   const ready = setup.every(x => x.ok);
   const firstBad = setup.find(x => !x.ok);
-  const a = steady
-    ? item('a', '(a) sinyal murni sinus (stabil, ter-trigger)', ready, ready ? "Steady, triggered sine (Trig'd)" : `Set-up first: ${firstBad.reason}`)
-    : item('a', '(a) sinyal murni sinus (stabil, ter-trigger)', false, `Not steady: ${STATUS_WHY[acq.status] ?? acq.status}`);
+  const aLabel = '(a) sinyal murni sinus (stabil, 1–5 periode, di dalam layar)';
+  let a;
+  if (!steady) a = item('a', aLabel, false, `Not steady: ${STATUS_WHY[acq.status] ?? acq.status}`);
+  else if (!ready) a = item('a', aLabel, false, `Set-up first: ${firstBad.reason}`);
+  else {
+    const why = displayProblem(bench, acq, 0);
+    a = item('a', aLabel, !why, why ?? "Steady, triggered sine, whole periods on screen (Trig'd)");
+  }
 
   const cur = E.cursorReadout(bench, acq), c = bench.scope.cursor;
   const needV = () => {
     if (!ready) return `Set-up first: ${firstBad.reason}`;
-    if (!cur) return 'Cursors are off; press Cursor twice for the V Cursor (two horizontal lines)';
-    if (cur.mode !== 'v') return 'This is the H Cursor (time); press Cursor again for the V Cursor (horizontal lines) to read voltages';
+    if (!cur) return 'Cursors are off: press Cursor, then the V Cursor soft key (two horizontal voltage lines)';
+    if (cur.mode !== 'v') return 'These are H Cursors (vertical time lines); press the V Cursor soft key (horizontal voltage lines) to read voltages';
     if (c.src !== 0) return 'The cursor source is CH2; read CH1';
     return null;
   };
@@ -310,8 +409,8 @@ function paperA2(bench) {
   let per;
   const T = 1 / bench.afg.ch[0].freq;
   if (!ready) per = item('c', '(c) Cursor: Periode', false, `Set-up first: ${firstBad.reason}`);
-  else if (!cur) per = item('c', '(c) Cursor: Periode', false, 'Cursors are off; press Cursor once for the H Cursor (two vertical lines)');
-  else if (cur.mode !== 'h') per = item('c', '(c) Cursor: Periode', false, 'This is the V Cursor; the period needs the H Cursor (press Cursor until the vertical lines show)');
+  else if (!cur) per = item('c', '(c) Cursor: Periode', false, 'Cursors are off: press Cursor, then the H Cursor soft key (two vertical time lines)');
+  else if (cur.mode !== 'h') per = item('c', '(c) Cursor: Periode', false, 'These are V Cursors (horizontal voltage lines); the period needs the H Cursor soft key (vertical time lines)');
   else {
     const dt = Math.abs(cur.dt);
     per = item('c', '(c) Cursor: Periode', near(dt, T, TOL.cursorTRel),
@@ -372,16 +471,26 @@ function paperA4(bench) {
       near(span, T, TOL.ref100Rel) ? `100 % reference spans one period (${eng(span, 's')})`
         : `The stored 100 % reference spans ${eng(span, 's')}; one period of v1 is ${eng(T, 's')} — redo Set Cursor Positions As 100%`));
   }
+  // (b) The cursors must show the AFG's phase difference: everything in (a) right (both channels,
+  // Phase Sync, H Unit °, 100 % reference = one period), the cursors physically half a period apart
+  // (|Δt| from the time axis, so a wrong reference cannot compensate), and that spacing must match
+  // the true CH2−CH1 phase (cursor 1 and cursor 2 on the same point of their own waveform).
   const cur = E.cursorReadout(bench, acq);
+  const pre = out.find(x => !x.ok);
   let b;
-  if (!cur || cur.mode !== 'h') b = 'Use the H Cursor (vertical lines) with H Unit ° to read the phase';
-  else if (c.hUnit !== 'deg') b = 'H Unit is not °';
+  if (pre) b = `Fix the items above first: ${pre.reason}`;
+  else if (!cur || cur.mode !== 'h') b = 'Use the H Cursor soft key (vertical time lines) with H Unit ° to read the phase';
   else if (!cur.reading) b = 'No 100 % reference set, so the ° reading is blank';
   else {
+    const dt = Math.abs(cur.dt), errDeg = Math.abs(dt - T / 2) * 360 * bench.afg.ch[0].freq;
     const d = Math.abs(cur.reading.delta);
-    b = Math.abs(d - 180) <= TOL.cursorDegAbs ? null : `Cursor Δ reads ${fmt(d, 4)}°; the AFG phase difference is 180° — put cursor 1 on a CH1 peak and cursor 2 on the matching CH2 peak`;
+    const tied = tp !== null && Math.abs(E.wrapDeg(tp + 360 * bench.afg.ch[0].freq * cur.dt)) <= TOL.halfPeriodDeg;
+    if (errDeg > TOL.halfPeriodDeg) b = `The H cursors are ${eng(dt, 's')} apart; for a 180° difference they must be half a period (${eng(T / 2, 's')}) apart — cursor 1 on a CH1 peak, cursor 2 on the next CH2 peak`;
+    else if (Math.abs(d - 180) > TOL.cursorDegAbs) b = `Cursor Δ reads ${fmt(d, 4)}°; with the 100 % reference over one period it should read 180°`;
+    else if (!tied) b = 'The cursor spacing does not match the phase between the two AFG outputs';
+    else b = null;
   }
-  out.push(item('b', '(b) Cursor: beda fase di osiloskop = beda fase di AFG', b === null, b ?? `Cursor Δ = ${fmt(Math.abs(cur.reading.delta), 4)}°, matches 180°`));
+  out.push(item('b', '(b) Cursor: beda fase di osiloskop = beda fase di AFG', b === null, b ?? `Cursors half a period apart, Δ = ${fmt(Math.abs(cur.reading.delta), 4)}°, matches the AFG's 180°`));
   return out;
 }
 
@@ -407,18 +516,31 @@ const gate = (setup, items) => {
   return bad ? items.map(x => ({ ...x, ok: false, reason: `Set-up first: ${bad.reason}` })) : items;
 };
 
-const measuredPair = (bench, answers, ids, keys, names, lenient) => {
+/**
+ * ωc and K items. Without load (lenient = false) both are compared with the truth. With the
+ * inductor load the low-frequency gain still exists, so K is always checked against it:
+ *   - passive / not limited: |H(0)| (truthCutoff.gain0, or truthGain);
+ *   - op-amp current-limited: the scope's Pk-Pk ratio at 10 Hz (truthLargeSignal), ≈ 0 when flat.
+ * Only ωc is accepted unchecked when no first-order cutoff exists.
+ */
+function measuredPair(bench, answers, ids, keys, names, lenient) {
   const cut = E.truthCutoff(bench);
+  const gLin = cut?.gain0 ?? Math.abs(E.truthGain(bench));
   const why = lenient ? illDefined(bench, cut) : (cut?.w > 0 ? null : 'there is no first-order −3 dB point for this circuit');
-  if (why) {
-    return [lenientItem(ids[0], ids[2], answers, keys[0], names[0], why), lenientItem(ids[1], ids[3], answers, keys[1], names[1], why)];
+  if (!why) {
+    return [
+      wcItem(ids[0], ids[2], answers, keys[0], names[0], cut.w),
+      kItem(ids[1], ids[3], answers, keys[1], names[1], gLin, cut.w),
+    ];
   }
-  const g = Math.abs(E.truthGain(bench));
-  return [
-    wcItem(ids[0], ids[2], answers, keys[0], names[0], cut.w),
-    kItem(ids[1], ids[3], answers, keys[1], names[1], keys[0], g, cut.w),
-  ];
-};
+  const wc = lenientItem(ids[0], ids[2], answers, keys[0], names[0], why);
+  const limited = E.isActive(bench.circuit.type) && (cut?.currentLimited || flagsAt(bench).currentLimited);
+  if (!limited) return [wc, kItem(ids[1], ids[3], answers, keys[1], names[1], gLin, null)];
+  const L = typeof E.truthLargeSignal === 'function' ? E.truthLargeSignal(bench, 10) : null;
+  if (!L) return [wc, lenientItem(ids[1], ids[3], answers, keys[1], names[1], why)];
+  if (!(L.ppRatio >= TOL.flatRatio)) return [wc, flatKItem(ids[1], ids[3], answers, keys[1], names[1])];
+  return [wc, kItem(ids[1], ids[3], answers, keys[1], names[1], L.ppRatio, null)];
+}
 
 function paperB1(bench, answers) {
   const setup = [inputItem(bench), passiveItem(bench), loadItem(bench, 'noload', 'Tanpa beban', false), voutProbeItem(bench, 'probe', 'Probe osiloskop pada vout')];
@@ -451,14 +573,15 @@ function resistorItem(bench, answers) {
   const label = '(b) Resistor yang dipakai';
   const raw = String(answers?.res ?? '').trim();
   if (!raw) return item('res', label, false, 'List the resistors you used');
-  const { values, bad } = parseList(raw);
+  const { cands, bad } = parseList(raw);
   if (bad.length) return item('res', label, false, `Cannot read ${bad.map(b => `"${b}"`).join(', ')} as resistor values`);
   const parts = RES_PARTS(bench.circuit.type);
   const noms = parts.map(p => bench.circuit.parts[p].nom);
   const left = [...noms], extra = [];
-  for (const v of values) {
-    const i = left.findIndex(n => near(v, n, TOL.partRel));
-    if (i >= 0) left.splice(i, 1); else extra.push(v);
+  for (const vs of cands) {
+    let i = -1;
+    for (const v of vs) { i = left.findIndex(n => near(v, n, TOL.partRel)); if (i >= 0) break; }
+    if (i >= 0) left.splice(i, 1); else extra.push(vs[0]);
   }
   if (!extra.length && !left.length) return item('res', label, true, `Matches the ${parts.length} resistor${parts.length > 1 ? 's' : ''} on the board`);
   const msgs = [];
@@ -473,8 +596,9 @@ function supplyItem(bench, answers) {
   if (p.err || n.err) return item('supply', label, false, p.err ?? n.err);
   const { vpos, vneg } = bench.circuit.rails;
   const msgs = [];
-  if (Math.abs(p.v - vpos) > TOL.railAbs) msgs.push(`V+ entered as ${fmt(p.v)} V but the op-amp's V+ is set to ${fmt(vpos)} V`);
-  if (Math.abs(n.v - vneg) > TOL.railAbs) {
+  const hits = (a, want) => a.vs.some(v => Math.abs(v - want) <= TOL.railAbs);
+  if (!hits(p, vpos)) msgs.push(`V+ entered as ${fmt(p.v)} V but the op-amp's V+ is set to ${fmt(vpos)} V`);
+  if (!hits(n, vneg)) {
     msgs.push(Math.abs(-n.v - vneg) <= TOL.railAbs ? `V− entered as ${fmt(n.v)} V; give it its sign (${fmt(vneg)} V)`
       : `V− entered as ${fmt(n.v)} V but the op-amp's V− is set to ${fmt(vneg)} V`);
   }
@@ -486,7 +610,7 @@ function c1GainItem(bench) {
   const g = E.truthGain(bench);
   if (g < 0) return item('a', label, false, 'The stage inverts, so vb is upside down and 0.4·va ≤ vb cannot hold; use a non-inverting arrangement');
   if (g < TOL.c1GainLo) return item('a', label, false, 'vb is below 0.4·va: the filter attenuates too much');
-  if (g >= TOL.c1GainHi) return item('a', label, false, g > 1.0001 ? 'vb is larger than va: the stage amplifies' : 'vb is not below va (a plain follower passes va unchanged); the sheet needs vb < va');
+  if (g >= TOL.c1GainHi) return item('a', label, false, g > 1.0001 ? 'vb is larger than va: the stage amplifies' : 'vb is not below va (the gain is about 1, like a plain follower); the sheet needs vb < va');
   return item('a', label, true, 'vb lies between 0.4·va and va');
 }
 
@@ -510,52 +634,70 @@ function paperC1(bench, answers) {
     : [item('a', '(a) 0.4va ≤ vb < va', false, ''), item('clip', '(c) vb tidak ter-clip', false, ''), resistorItem(bench, answers)];
   const meas = ok ? measuredPair(bench, answers, ['e', 'f', '(e) Frekuensi cut-off ωc3', '(f) gain K3'], ['wc3', 'K3'], ['ωc3', 'K3'], false)
     : [item('e', '(e) Frekuensi cut-off ωc3', false, ''), item('f', '(f) gain K3', false, '')];
-  return [...setup, ...gate(setup, circuitItems.slice(0, 2)), circuitItems[2], supplyItem(bench, answers), ...gate(setup, meas)];
+  // (e)/(f) compare with the linear truth, which does not describe a clipped output (M5).
+  const clipBad = ok && !circuitItems[1].ok
+    ? meas.map(x => ({ ...x, ok: false, reason: `Fix the clipping first (c): ${circuitItems[1].reason}; ωc3 and K3 are only meaningful for an unclipped output` }))
+    : meas;
+  return [...setup, ...gate(setup, circuitItems.slice(0, 2)), circuitItems[2], supplyItem(bench, answers), ...gate(setup, clipBad)];
 }
 
 function c4Items(bench, answers) {
-  const w4 = parseNum(answers?.wc4);
+  const w4s = parseNums(answers?.wc4).filter(v => v > 0);
   const f = bench.afg.ch[0].freq, w = 2 * Math.PI * f;
   const out = [];
-  if (!(w4 > 0)) {
+  if (!w4s.length) {
     out.push(item('4f', '4. AFG pada ω = 10ωc4', false, 'Enter ωc4 first'));
   } else {
-    out.push(item('4f', '4. AFG pada ω = 10ωc4', near(w, 10 * w4, TOL.c4FreqRel),
-      near(w, 10 * w4, TOL.c4FreqRel) ? `AFG ω = 2π·${eng(f, 'Hz')} ≈ 10 × your ωc4`
+    const hit = w4s.find(w4 => near(w, 10 * w4, TOL.c4FreqRel));
+    const w4 = hit ?? w4s[0];
+    out.push(item('4f', '4. AFG pada ω = 10ωc4', hit !== undefined,
+      hit !== undefined ? `AFG ω = 2π·${eng(f, 'Hz')} ≈ 10 × your ωc4`
         : `AFG ω = 2π·${eng(f, 'Hz')} = ${fmt(w, 4)} rad/s; 10 × your ωc4 is ${fmt(10 * w4, 4)} rad/s (f = ${eng((10 * w4) / (2 * Math.PI), 'Hz')})`));
   }
   // Compare with what the bench shows at the AFG's current frequency. When the op-amp clips or
   // current-limits there, the linear transfer does not describe the screen: use the engine's
   // large-signal truth (scope Pk-Pk ratio / edge Phase measurement, or the fundamental; either is
-  // accepted) when it has one, else accept and say why.
+  // accepted). A flat output (op-amp pinned at its current limit) has vo/vi ≈ 0 and no phase.
   const fl = flagsAt(bench);
   const distorted = fl.clipped || fl.currentLimited;
   const large = distorted && typeof E.truthLargeSignal === 'function' ? E.truthLargeSignal(bench, f) : null;
+  const flat = !!large && !(large.ppRatio >= TOL.flatRatio);
   const lin = large ? null : E.truthTransfer(bench, f);
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const mags = (large ? [large.ppRatio, large.gain] : [lin.mag]).filter(fin);
   const phases = (large ? [large.edgePhaseDeg, large.phaseDeg] : [lin.phaseDeg]).filter(fin);
   const lenient = distorted && !large;
   const where = large ? "at the AFG's current frequency (output distorted by the op-amp limit; compared with the scope's Pk-Pk ratio / Phase measurement and with the fundamental)" : "at the AFG's current frequency";
+  const FLAT = 'the output is flat because the LM741 is current-limited by the load';
   const g = num(answers, 'g10', 'vout/vin');
-  if (g.err) out.push(item('4g', '4. vout/vin', false, g.err));
+  if (flat) {
+    if (g.err) out.push(item('4g', '4. vout/vin', false, `${g.err} (${FLAT}, so vout/vin ≈ 0)`));
+    else {
+      const zero = g.vs.some(v => Math.abs(v) < TOL.flatEntry);
+      out.push(item('4g', '4. vout/vin', zero, zero ? `Accepted: ${FLAT}, so vout/vin ≈ 0` : `far off (too high): ${FLAT}, so vout/vin ≈ 0`));
+    }
+  } else if (g.err) out.push(item('4g', '4. vout/vin', false, g.err));
   else if (lenient || !mags.length) out.push(item('4g', '4. vout/vin', true, 'Accepted without comparing: the op-amp output is clipped or current-limited here, so a linear ratio is not well defined'));
-  else if (mags.some(m => near(Math.abs(g.v), m, TOL.c4MagRel))) out.push(item('4g', '4. vout/vin', true, `Within ${TOL.c4MagRel * 100}% ${where}`));
-  else if (g.v < 0 && mags.some(m => near(10 ** (g.v / 20), m, TOL.c4MagRel))) out.push(item('4g', '4. vout/vin', false, 'That looks like dB; the sheet asks for the ratio vout/vin'));
-  else out.push(item('4g', '4. vout/vin', false, `${offBy(Math.abs(g.v), mags[0])} ${where} (tolerance ${TOL.c4MagRel * 100}%)`));
+  else if (mags.some(m => g.vs.some(v => near(Math.abs(v), m, TOL.c4MagRel)))) out.push(item('4g', '4. vout/vin', true, `Within ${TOL.c4MagRel * 100}% ${where}`));
+  else if (mags.some(m => g.vs.some(v => v < 0 && near(10 ** (v / 20), m, TOL.c4MagRel)))) out.push(item('4g', '4. vout/vin', false, 'That looks like dB; the sheet asks for the ratio vout/vin'));
+  else {
+    const v = closest(g.vs.map(Math.abs).filter(x => x > 0).concat([Math.abs(g.v)]), mags[0]);
+    out.push(item('4g', '4. vout/vin', false, `${offBy(v, mags[0])} ${where} (tolerance ${TOL.c4MagRel * 100}%)`));
+  }
 
   const p = num(answers, 'ph10', 'the phase');
   const lbl = '4. Beda phase vo terhadap vi';
-  if (p.err) out.push(item('4p', lbl, false, p.err));
+  if (flat) out.push(item('4p', lbl, true, `Not required: ${FLAT}, so its phase is undefined`));
+  else if (p.err) out.push(item('4p', lbl, false, p.err));
   else if (lenient || !phases.length) out.push(item('4p', lbl, true, 'Accepted without comparing: the op-amp output is clipped or current-limited here'));
   else {
-    const hit = phases.find(t => Math.abs(E.wrapDeg(p.v - t)) <= TOL.c4DegAbs);
-    const flip = phases.find(t => Math.abs(E.wrapDeg(-p.v - t)) <= TOL.c4DegAbs);
+    const within = sgn => phases.find(t => p.vs.some(v => Math.abs(E.wrapDeg(sgn * v - t)) <= TOL.c4DegAbs));
+    const hit = within(1), flip = within(-1);
     if (hit !== undefined) out.push(item('4p', lbl, true, `Within ${TOL.c4DegAbs}° ${where}`));
     else if (flip !== undefined) out.push(item('4p', lbl, true, `Accepted with the sign flipped: by the electrical convention the phase is ${flip < 0 ? 'negative (vo lags vi)' : 'positive (vo leads vi)'}`));
     else {
       const e = E.wrapDeg(p.v - phases[0]);
-      out.push(item('4p', lbl, false, `About ${Math.round(Math.abs(e))}° too ${e > 0 ? 'high (too much lead)' : 'low (too much lag)'} ${where} (tolerance ${TOL.c4DegAbs}°)`));
+      out.push(item('4p', lbl, false, `${degOff(e)} ${where} (tolerance ${TOL.c4DegAbs}°)`.replace(/^./, c => c.toUpperCase())));
     }
   }
   return out;

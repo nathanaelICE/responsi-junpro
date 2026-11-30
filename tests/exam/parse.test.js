@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseNum, parseList } from '../../app/exam/index.js';
+import { parseNum, parseNums, parseList } from '../../app/exam/index.js';
 
 test('parseNum reads decimal commas, SI prefixes, 4k7, exponents and trailing units', () => {
   const cases = [
@@ -19,4 +19,17 @@ test('parseList splits resistor lists but keeps decimal commas', () => {
   assert.deepEqual(parseList('10000,4700').values, [1e4, 4700]);
   assert.deepEqual(parseList('10k dan 4k7').values, [1e4, 4700]);
   assert.deepEqual(parseList('10k foo').bad, ['foo']);
+});
+
+test('parseNums gives both readings of ambiguous Indonesian/English strings, Indonesian first', () => {
+  assert.deepEqual(parseNums('10.000'), [10000, 10]);
+  assert.deepEqual(parseNums('9.984 rad/s'), [9984, 9.984]);
+  assert.deepEqual(parseNums('1,500'), [1.5, 1500]);
+  assert.deepEqual(parseNums('1,5'), [1.5]);
+  assert.deepEqual(parseNums('0.500'), [0.5]);
+  assert.deepEqual(parseNums('1.000.000'), [1e6]);
+  assert.deepEqual(parseNums('1.000,5'), [1000.5]);
+  assert.deepEqual(parseNums('abc'), []);
+  assert.equal(parseNum('10.000'), 10000);
+  assert.deepEqual(parseList('10.000 4.700').cands, [[10000, 10], [4700, 4.7]]);
 });

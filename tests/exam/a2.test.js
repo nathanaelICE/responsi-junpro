@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { check, E, benchA2, benchA2V, benchA2H, coupling, vdivTo, cursorTo, patchCh, allOk, byId, failsWith } from './helpers.js';
+import { check, E, benchA2, benchA2V, benchA2H, coupling, vdivTo, tdivTo, cursorTo, cursorMode, patchCh, allOk, byId, failsWith } from './helpers.js';
 
 test('A2 passes: V cursors on max/min, then H cursors one period apart (each paraf earned in its own state)', () => {
   const v = check('A2', benchA2V(), {}), h = check('A2', benchA2H(), {});
@@ -34,4 +34,26 @@ test('A2 fails when the trace is not triggered (level above the signal) and when
 
 test('A2 fails with CH1 off', () => {
   failsWith(check('A2', patchCh(benchA2(), 0, { on: false }), {}), 'probe', /CH1 is off/);
+});
+
+// ---- review fixes: I1 (sensible display), M7 (soft-key names), cursor source
+test('A2 (a) fails when less than one period or far more than five are on screen', () => {
+  failsWith(check('A2', tdivTo(benchA2V(), 10e-6), {}), 'a', /Less than one period on screen at 10 µs\/div/);
+  failsWith(check('A2', tdivTo(benchA2V(), 50e-3), {}), 'a', /periods crowd the screen at 50 ms\/div/);
+});
+
+test('A2 (a) fails when the trace runs off the screen (CH1 position +3.5 div)', () => {
+  failsWith(check('A2', E.settle(patchCh(benchA2V(), 0, { pos: 3.5 })), {}), 'a', /top of the CH1 trace is off the screen/);
+  failsWith(check('A2', E.settle(patchCh(benchA2V(), 0, { pos: -3.9 })), {}), 'a', /bottom of the CH1 trace is off the screen/);
+});
+
+test('A2 cursor reasons name the H Cursor / V Cursor soft keys; cursor source CH2 fails (b)', () => {
+  const off = check('A2', cursorMode(benchA2V(), 'off'), {});
+  failsWith(off, 'b.max', /V Cursor soft key \(two horizontal voltage lines\)/);
+  failsWith(off, 'c', /H Cursor soft key \(two vertical time lines\)/);
+  failsWith(check('A2', benchA2H(), {}), 'b.max', /These are H Cursors \(vertical time lines\); press the V Cursor soft key/);
+  failsWith(check('A2', benchA2V(), {}), 'c', /These are V Cursors \(horizontal voltage lines\); the period needs the H Cursor soft key/);
+  const b = benchA2V();
+  const src2 = { ...b, scope: { ...b.scope, cursor: { ...b.scope.cursor, src: 1 } } };
+  failsWith(check('A2', src2, {}), 'b.max', /cursor source is CH2/);
 });

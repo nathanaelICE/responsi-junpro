@@ -3,6 +3,7 @@
 
 import { PAPERS, SECTIONS, paperById } from './papers.js';
 import { check } from './checks.js';
+import { parseNums, parseList } from './parse.js';
 import { normalizeExam, latch, setAnswer, setPaper, setUnlockAll, clearSigned, newKit, isUnlocked, isComplete } from './state.js';
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -27,6 +28,17 @@ function addStylesheet() {
 }
 
 const paperTitle = p => p.title ?? p.id;
+const show = v => String(+v.toPrecision(6));
+/** How a typed number was read ("dibaca: 10000 atau 10"), so "10.000" is never silently 10. */
+function readText(key, text) {
+  if (!String(text).trim()) return '';
+  if (key === 'res') {
+    const { cands, bad } = parseList(text);
+    return bad.length ? `tidak terbaca: ${bad.join(', ')}` : `dibaca: ${cands.map(vs => vs.map(show).join('/')).join(', ')} Ω`;
+  }
+  const vs = parseNums(text);
+  return vs.length ? `dibaca: ${vs.map(show).join(' atau ')}` : 'tidak terbaca sebagai angka';
+}
 
 /**
  * Render the checklist into `el` and keep it in sync with `store` ({ get, set, update, subscribe }).
@@ -58,10 +70,12 @@ export function mountChecklist(el, store) {
 
   let built = null;           // `${paper}|${unlocked}` of the current body
   let inputs = new Map();     // field key → input/textarea
+  let reads = new Map();      // field key → "dibaca: …" span (how the number was read)
   let list = null, status = null, nextBtn = null;
 
   function buildPaper(p, unlocked, exam) {
     inputs = new Map();
+    reads = new Map();
     const idx = PAPERS.indexOf(p);
     const kids = [
       h('h3', { class: 'xl-section', text: SECTIONS[p.section] }),
@@ -80,8 +94,10 @@ export function mountChecklist(el, store) {
         inp.value = exam.answers[f.key] ?? '';
         inp.addEventListener('input', () => updateExam(x => setAnswer(x, f.key, inp.value)));
         inputs.set(f.key, inp);
+        const read = f.text ? null : h('span', { class: 'xl-read' });
+        if (read) reads.set(f.key, read);
         fs.append(h('label', { class: 'xl-field', for: id, title: f.hint ?? '' },
-          h('span', { class: 'xl-flabel', text: f.label }), inp,
+          h('span', { class: 'xl-flabel', text: f.label }), inp, read,
           f.hint ? h('span', { class: 'xl-hint', text: f.hint }) : null));
       }
       kids.push(fs);
@@ -136,6 +152,8 @@ export function mountChecklist(el, store) {
     for (const [k, inp] of inputs) {
       const v = exam.answers[k] ?? '';
       if (document.activeElement !== inp && inp.value !== v) inp.value = v;
+      const r = reads.get(k);
+      if (r) r.textContent = readText(k, v);
     }
     if (!unlocked || !list) return;
     if (!st.bench) { list.replaceChildren(h('li', { class: 'xl-item xl-bad', text: 'No bench state yet.' })); return; }

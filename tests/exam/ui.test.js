@@ -66,3 +66,16 @@ test('the "New kit" button redraws tolerances through store.update', () => {
   try { btn.dispatch('click'); } finally { Math.random = orig; }
   assert.notDeepEqual(store.get().bench.circuit.parts, before);
 });
+
+test('each number box shows how it was read, with both readings when ambiguous', () => {
+  const store = fakeStore({ bench: benchB1(), exam: { paper: 'B1', unlockAll: true } });
+  const el = doc.createElement('aside');
+  mountChecklist(el, store);
+  const wc = el.findAll(e => e.attrs.id === 'xl-f-wc1')[0];
+  wc.value = '10.000';
+  wc.dispatch('input');
+  assert.equal(el.byClass('xl-read')[0].textContent, 'dibaca: 10000 atau 10');
+  wc.value = 'abc';
+  wc.dispatch('input');
+  assert.equal(el.byClass('xl-read')[0].textContent, 'tidak terbaca sebagai angka');
+});

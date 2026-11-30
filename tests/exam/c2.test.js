@@ -33,7 +33,7 @@ test('C4 accepts a lag written as a positive angle, with a note on the sign', ()
 test('C4 fails on a 30° phase error and on vout/vin given in dB', () => {
   const { b, ans, H } = setup();
   const items = check('C2', b, { ...ans, ph10: id(H.phaseDeg - 30), g10: id(20 * Math.log10(H.mag)) });
-  failsWith(items, '4p', /About 30° too low/);
+  failsWith(items, '4p', /^Far off: too low \(too much lag\)/);
   failsWith(items, '4g', /looks like dB/);
 });
 
@@ -43,11 +43,15 @@ test('C4 fails when the AFG is not at 10·ωc4; C2 fails without the load', () =
   failsWith(check('C2', benchC1(), ans), 'load', /not connected/);
 });
 
-test('C2 with the default 25 Ω inductor: op-amp current-limited, ωc4/K4 accepted and the reason says why', () => {
+test('C2 with the default 25 Ω inductor: op-amp current-limited, ωc4 unchecked, K4 checked against the scope Pk-Pk ratio', () => {
   const b = load(benchC1(), 10e-3, 25);
-  const it = byId(check('C2', b, { ...C1ANS, wc4: '21000', K4: '0,4' }), '2a');
-  assert.equal(it.ok, true);
-  assert.match(it.reason, /current-limited/);
+  const pp = E.truthLargeSignal(b, 10).ppRatio;
+  const ok = check('C2', b, { ...C1ANS, wc4: '21000', K4: id(pp * 0.95) });
+  assert.equal(byId(ok, '2a').ok, true);
+  assert.match(byId(ok, '2a').reason, /current-limited/);
+  assert.equal(byId(ok, '2b').ok, true);
+  // the unloaded K3 value is rejected
+  failsWith(check('C2', b, { ...C1ANS, wc4: '21000', K4: '0,5' }), '2b', /plain gain vo\/vi: far off \(too high\)/);
 });
 
 test('C4 with a current-limited output compares with the scope Pk-Pk ratio / edge phase, not the linear values', () => {
@@ -62,6 +66,21 @@ test('C4 with a current-limited output compares with the scope Pk-Pk ratio / edg
   assert.equal(byId(ok, '4p').ok, true);
   // the linear (small-signal) answers do not describe the distorted screen
   const bad = check('C4', b, { ...ans, g10: id(lin.mag), ph10: id(L.edgePhaseDeg + 30) });
-  failsWith(bad, '4g', /too high by about \d+% .*distorted/);
-  failsWith(bad, '4p', /About 30° too high/);
+  failsWith(bad, '4g', /far off \(too high\).*distorted/);
+  failsWith(bad, '4p', /^Far off: too high/);
+});
+
+// ---- review fix C-1: a flat (current-limit-pinned) output is passable
+test('C4 with a flat output (4.7 k / 10 k divider into 10 mH / 25 Ω): vo/vi ≈ 0 accepted, no phase needed', () => {
+  let b = load(withParts(benchInput(), 'active_divider', { R1: 4700, R2: 10000, C: 10e-9 }), 10e-3, 25);
+  const c = E.truthCutoff(b);
+  b = afg(b, 0, { freq: 10 * c.f });
+  assert.ok(E.truthLargeSignal(b).ppRatio < 1e-3, 'expected a flat output');
+  const ans = { wc4: id(c.w), g10: '0' };
+  const items = check('C4', b, ans);
+  assert.equal(byId(items, '4g').ok, true, byId(items, '4g').reason);
+  assert.match(byId(items, '4g').reason, /flat because the LM741 is current-limited/);
+  assert.equal(byId(items, '4p').ok, true);
+  assert.match(byId(items, '4p').reason, /phase is undefined/);
+  failsWith(check('C4', b, { ...ans, g10: '0,3' }), '4g', /far off \(too high\): the output is flat/);
 });

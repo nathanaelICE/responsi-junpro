@@ -36,3 +36,18 @@ test('C1 fails on a wrong resistor list and on an inverting stage', () => {
 test('C1 fails with the load on', () => {
   failsWith(check('C1', load(benchC1(), 10e-3, 1000), answers(benchC1())), 'noload', /tanpa beban/);
 });
+
+// ---- review fixes: M1 (upper bound 0.995), M5 (no ωc3/K3 check while clipped)
+test('C1 (a) accepts a divider just below va (150 Ω / 10 kΩ, gain ≈ 0.985) but not a follower', () => {
+  const b = withParts(benchInput(), 'active_divider', { R1: 150, R2: 10000, C: 10e-9 });
+  assert.equal(byId(check('C1', b, {}), 'a').ok, true);
+  const f = withParts(benchInput(), 'active_buffer', { R1: 10000, C: 10e-9 });
+  failsWith(check('C1', f, {}), 'a', /gain is about 1, like a plain follower/);
+});
+
+test('C1 (e)/(f) are not compared with the linear truth while vb clips', () => {
+  const b = patchCircuit(benchC1(), { rails: { vpos: 5, vneg: 0 } });
+  const items = check('C1', b, answers(benchC1()));
+  failsWith(items, 'e', /Fix the clipping first \(c\)/);
+  failsWith(items, 'f', /Fix the clipping first \(c\)/);
+});

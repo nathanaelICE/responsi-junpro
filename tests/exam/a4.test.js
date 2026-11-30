@@ -20,10 +20,28 @@ test('A4 fails when the 100 % reference is not one period, and when the cursor r
   b = cursorTo(b, '2', 7);           // 4 div = 0.8 ms
   b = E.cursorSetAs100(b);
   failsWith(check('A4', b, {}), 'a.ref', /spans 800 µs; one period of v1 is 1 ms/);
-  failsWith(check('A4', cursorTo(benchA4(), '2', 4.25), {}), 'b', /Cursor Δ reads 90°/);
+  failsWith(check('A4', cursorTo(benchA4(), '2', 4.25), {}), 'b', /250 µs apart; for a 180° difference they must be half a period \(500 µs\) apart/);
 });
 
 test('A4 fails without the ° unit or with V cursors', () => {
   failsWith(check('A4', hUnit(benchA4(), 's'), {}), 'a.unit', /H Unit is S/);
   failsWith(check('A4', cursorMode(benchA4(), 'v'), {}), 'b', /Use the H Cursor/);
+});
+
+// ---- review fix I2: (b) is tied to the signals, not just a "180°" readout
+test('A4 (b) fails while CH2 is at 90°, even with the cursors half a period apart', () => {
+  const b = benchA4({ ch2Phase: 90 });
+  failsWith(check('A4', b, {}), 'b', /Fix the items above first: CH2 phase is 90°/);
+});
+
+test('A4 (b) fails with a wrong 100 % reference that a matching cursor spacing would compensate', () => {
+  let b = benchA4();
+  b = cursorTo(b, '2', 7);          // 0.8 ms = wrong "period"
+  b = E.cursorSetAs100(b);
+  b = cursorTo(b, '2', 5);          // 0.4 ms apart → the readout says 180°
+  failsWith(check('A4', b, {}), 'b', /Fix the items above first: The stored 100 % reference spans 800 µs/);
+});
+
+test('A4 (b) fails without Phase Sync even when the readout says 180°', () => {
+  failsWith(check('A4', benchA4({ sync: false }), {}), 'b', /Fix the items above first: Phase Sync is Independent/);
 });

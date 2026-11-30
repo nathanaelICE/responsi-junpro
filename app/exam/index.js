@@ -1,9 +1,9 @@
 // Exam checklist (task M3). Pure checkers + the drawer UI.
 //   check(paperId, bench, answers) → [{ id, label, ok, reason }]   (pure, runs under Node)
 //   mountChecklist(el, store)                                         (browser; renders into <aside id="checklist">)
-export { check, paperIdOf, offBy, TOL } from './checks.js';
+export { check, paperIdOf, offBy, degOff, kKind, TOL } from './checks.js';
 export { PAPERS, PAPER_IDS, SECTIONS, paperById } from './papers.js';
-export { parseNum, parseList } from './parse.js';
+export { parseNum, parseNums, parseList } from './parse.js';
 export {
   normalizeExam, latch, isComplete, isUnlocked, itemIds, setAnswer, setPaper, setUnlockAll, clearSigned, newKit,
 } from './state.js';

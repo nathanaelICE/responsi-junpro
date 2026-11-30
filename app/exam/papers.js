@@ -10,7 +10,7 @@ export const SECTIONS = {
 
 const K_HINT = n =>
   `The sheet calls K${n} "gain" but writes vo/vi = K${n}/(s + ωc${n}). Enter either the low-frequency gain vo/vi ` +
-  `(a plain ratio) or K${n} = gain × ωc${n} in rad/s; both are accepted and the tick says which one matched.`;
+  `(a plain ratio) or K${n} = gain × ωc${n} in rad/s; both are accepted, but use the same definition for every K (K1–K4); the tick says which one matched.`;
 const PCT_HINT = 'Percent, from your own numbers above (e.g. 12,5).';
 
 export const PAPERS = [
