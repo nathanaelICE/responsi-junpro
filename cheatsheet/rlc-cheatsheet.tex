@@ -1,0 +1,199 @@
+% Responsi Proyek Junior 2026-12-02 -- one-page A4 formula sheet (untai RLC, Fc, Q, alat).
+% Meant to be COPIED BY HAND onto one A4 side. Build: pdflatex rlc-cheatsheet.tex
+\documentclass[9pt]{extarticle}
+\usepackage[a4paper,margin=8mm,top=7mm,bottom=7mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{multicol}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage[siunitx,RPvoltages]{circuitikz}
+\usepackage{microtype}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\columnsep}{3mm}
+\setlength{\abovedisplayskip}{1pt}\setlength{\belowdisplayskip}{1pt}
+\setlist{nosep,leftmargin=8pt,labelsep=2pt,label=\textbullet}
+\renewcommand{\arraystretch}{1.0}
+
+\newtcolorbox{rbox}[1]{enhanced,colback=white,colframe=black,boxrule=0.5pt,arc=0pt,
+  left=2pt,right=2pt,top=1pt,bottom=1pt,boxsep=0pt,before skip=1.6pt,after skip=1.6pt,
+  title={#1},fonttitle=\bfseries\small,coltitle=black,colbacktitle=white,
+  titlerule=0.4pt,toptitle=0.5pt,bottomtitle=0.5pt,before upper=\raggedright}
+
+\newcommand{\up}{$\uparrow$}\newcommand{\dn}{$\downarrow$}
+\newcommand{\dB}{\,\mathrm{dB}}
+
+\begin{document}
+\begin{center}
+{\bfseries RUMUS UNTAI RLC, $f_c$ \& $Q$ -- Responsi Proyek Junior (2 Des 2026)}
+\end{center}
+\vspace{-3pt}
+\begin{multicols}{2}
+
+% ---------------------------------------------------------------- 1
+\begin{rbox}{1. Reaktansi \& impedansi (RLC seri)}
+$\omega=2\pi f$,\; $T=1/f$\quad
+$X_L=2\pi fL=\omega L$\quad $X_C=\dfrac{1}{2\pi fC}=\dfrac{1}{\omega C}$\\[1pt]
+$Z=\sqrt{R^2+(X_L-X_C)^2}$,\; $I=\dfrac{V_{in}}{Z}$,\; $\tan\theta=\dfrac{X_L-X_C}{R}$\\ ($\theta$ = sudut $V$ terhadap $I$)
+\begin{itemize}
+\item $f>f_0$: $X_L>X_C$ \textbf{induktif}, $I$ \emph{lag} $V$, $\theta>0$
+\item $f<f_0$: $X_L<X_C$ \textbf{kapasitif}, $I$ \emph{lead} $V$, $\theta<0$
+\item R: $V,I$ sefase; L: $I$ lag $90^\circ$; C: $I$ lead $90^\circ$. RC: $\tan\theta=-X_C/R$
+\item $V_R$ sefase dgn $I$ $\Rightarrow$ di osc: $f<f_0$ $V_R$ lead $V_{in}$; $f>f_0$ $V_R$ lag
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 2
+\begin{rbox}{2. Frekuensi resonansi $f_0$ (seri)}
+$f_0=\dfrac{1}{2\pi\sqrt{LC}}$,\quad $\omega_0=\dfrac{1}{\sqrt{LC}}$\quad (R tidak ada di $f_0$)
+\begin{itemize}
+\item di $f_0$: $X_L=X_C=\sqrt{L/C}$, $Z=R$ (min), $\theta=0$, $I_{max}=V_{in}/R$
+\item $V_R=V_{in}$ (0\,dB);\; $V_L=V_C=Q\cdot V_{in}$, beda $180^\circ\Rightarrow V_L+V_C=0$
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 3
+\begin{rbox}{3. Frekuensi cutoff $f_L,f_H$, lebar pita BW, $Q$}
+\begin{itemize}
+\item $f_L,f_H$: $V_R=0.707\,V_{R,peak}$ ($-3$\,dB), $|X_L-X_C|=R$, $Z=\sqrt2R$, $\theta=\mp45^\circ$
+\end{itemize}
+$\omega_{L,H}=\mp\dfrac{R}{2L}+\sqrt{\Big(\dfrac{R}{2L}\Big)^2+\dfrac{1}{LC}}$,\quad $f=\omega/2\pi$\\[1pt]
+$\mathrm{BW}=f_H-f_L=\dfrac{R}{2\pi L}$\;($\omega_H-\omega_L=R/L$),\quad $f_0=\sqrt{f_Lf_H}$\\[1pt]
+$Q=\dfrac{f_0}{\mathrm{BW}}=\dfrac{\omega_0L}{R}=\dfrac{1}{\omega_0RC}=\dfrac1R\sqrt{\dfrac LC}$
+\begin{itemize}
+\item $Q>10$ narrow band, $Q<10$ wide band (EL3)
+\item $Q$ kecil: $f_L\approx\frac{1}{2\pi RC}$, $f_H\approx\frac{R}{2\pi L}$
+\item Nyata: $R_{tot}=R+r_L\,(\text{lilitan})+50\,\Omega\,(\text{AFG})$ $\Rightarrow$ BW$=\frac{R_{tot}}{2\pi L}$ lebih lebar, $Q$ ukur lebih kecil. ($V_{in}$ diukur di terminal AFG $\Rightarrow$ 50\,$\Omega$ hilang.)\; $r_L=R\big(\frac{V_{in}}{V_R}-1\big)$ di $f_0$
+\end{itemize}
+\begin{tabular}{@{}l|ccc@{}}
+naik & $f_0$ & BW & $Q$\\\hline
+$R$\,\up & $=$ & \up & \dn\\
+$L$\,\up & \dn & \dn & \up\\
+$C$\,\up & \dn & $=$ & \dn
+\end{tabular}
+\end{rbox}
+
+% ---------------------------------------------------------------- 4
+\begin{rbox}{4. Output diambil di ... (arus sama di semua elemen)}
+\begin{minipage}[c]{0.60\linewidth}
+$V_x=V_{in}\cdot|Z_x|/Z$
+\begin{itemize}
+\item di $R$ $\to$ \textbf{BPF} (puncak $=V_{in}$ di $f_0$)
+\item di $C$ $\to$ \textbf{LPF} ($V_{in}$ di DC; puncak $\approx Q\,V_{in}$ dekat $f_0$ jika $Q>0.707$)
+\item di $L$ $\to$ \textbf{HPF}
+\item di $L{+}C$ $\to$ \textbf{BSF} (notch di $f_0$)
+\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.38\linewidth}
+\begin{circuitikz}[scale=0.62,transform shape,font=\small]
+\draw (0,0) to[sV,l=$v_{in}$] (0,1.6)
+ to[R,l=$R$] (1.7,1.6) to[L,l=$L$] (3.4,1.6)
+ to[C,l=$C$] (3.4,0) -- (0,0);
+\draw (0,0) node[ground]{};
+\end{circuitikz}
+\end{minipage}
+\begin{itemize}
+\item Ground AFG = ground osc $\Rightarrow$ elemen yg diukur taruh di ujung ground, atau Math CH1$-$CH2
+\item LC paralel (tank): $f_0$ sama, $Z$ maks (ideal $\infty$), $I$ min
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 5
+\begin{rbox}{5. Orde 1: RC \& RL}
+RC: $f_c=\dfrac{1}{2\pi RC}$, $\tau=RC$\qquad RL: $f_c=\dfrac{R}{2\pi L}$, $\tau=\dfrac LR$\qquad $f_c=\dfrac{1}{2\pi\tau}$
+\begin{itemize}
+\item RC: out di C = LPF, di R = HPF;\; RL: out di L = HPF, di R = LPF
+\item LPF $|H|=\frac{1}{\sqrt{1+(f/f_c)^2}}$, $\varphi=-\arctan\frac{f}{f_c}$;\; HPF $|H|=\frac{f/f_c}{\sqrt{1+(f/f_c)^2}}$, $\varphi=+\arctan\frac{f_c}{f}$
+\item $f=f_c$: $0.707$, $-3$\,dB, $\mp45^\circ$\;$|$\; LPF $f_c/2$: $0.894$, $-0.97$\,dB, $-26.6^\circ$;\; $2f_c$: $0.447$, $-6.99$\,dB, $-63.4^\circ$
+\item jauh dari $f_c$: $-20$\,dB/dekade $=-6$\,dB/oktaf
+\item Step: $v_C=V_S(1-e^{-t/\tau})$, turun $V_0e^{-t/\tau}$; $i_L=\frac{V_S}{R}(1-e^{-tR/L})$
+\item $t=\tau$: 63\,\% naik / 37\,\% sisa;\; $5\tau\approx99\,\%$ (selesai)
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 13
+\begin{rbox}{13. Awas: salah cetak modul}
+\begin{itemize}
+\item di $f_L,f_H$: $Z=\sqrt2R$, $V_o=0.707V_i$ = 70.7\,\%, $20\log0.707=-3$\,dB (bukan $R\sqrt5/2$, bukan $20\log\frac12$ = $-6$\,dB)
+\item EL3 BPF $f_1$=100\,Hz, $f_2$=10\,kHz: $f_0=1$\,kHz, $Q=1000/9900=0.10$ (bukan 0.5)
+\item LD2 underdamped: $B_1\cos+B_2\sin$ (bukan $B_1$ dua kali)
+\end{itemize}
+\end{rbox}
+
+\columnbreak
+
+% ---------------------------------------------------------------- 6
+\begin{rbox}{6. Atenuasi dB \& error}
+$A=20\log_{10}\dfrac{V_{out}}{V_{in}}$\,dB,\quad $\dfrac{V_{out}}{V_{in}}=10^{A/20}$\\[1pt]
+\% error $=\dfrac{|\text{ukur}-\text{teori}|}{\text{teori}}\times100\,\%$\\[2pt]
+\begin{tabular}{@{}l|cccccccc@{}}
+$V_o/V_i$ & 1 & 0.707 & 0.5 & 0.316 & 0.1 & 0.01 & 2 & 10\\\hline
+dB & 0 & $-3$ & $-6$ & $-10$ & $-20$ & $-40$ & $+6$ & $+20$
+\end{tabular}
+\end{rbox}
+
+% ---------------------------------------------------------------- 7
+\begin{rbox}{7. Respons step RLC seri (orde 2)}
+KVL: $L\frac{di}{dt}+Ri+\frac1C\!\int\! i\,dt=V$\\ $s^2+\frac RLs+\frac{1}{LC}=0$, $s_{1,2}=-\alpha\pm\sqrt{\alpha^2-\omega_0^2}$\\[1pt]
+$\alpha=\dfrac{R}{2L}$,\; $\omega_0=\dfrac{1}{\sqrt{LC}}$,\; $\omega_d=\sqrt{\omega_0^2-\alpha^2}$\\ $\zeta=\dfrac{\alpha}{\omega_0}=\dfrac{1}{2Q}$,\quad $R_{krit}=2\sqrt{L/C}$
+\begin{itemize}
+\item $\alpha<\omega_0$ \textbf{under} (sub-redam): $i=e^{-\alpha t}(B_1\cos\omega_dt+B_2\sin\omega_dt)$, berosilasi $f_d=\omega_d/2\pi$
+\item $\alpha=\omega_0$ \textbf{kritis}: $i=(A_1+A_2t)e^{-\alpha t}$, tercepat tanpa overshoot
+\item $\alpha>\omega_0$ \textbf{over} (super-redam): $i=A_1e^{s_1t}+A_2e^{s_2t}$, lambat
+\item osilasi hilang $\approx5/\alpha$;\; di bench $R$ += 50\,$\Omega$ AFG $+\,r_L$
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 8
+\begin{rbox}{8. AFG UNI-T UTG932E}
+\begin{itemize}
+\item Amp diisi \textbf{Vpp}: $A\sin\omega t\to$ Amp $=2A$ Vpp; Offset = DC (V); Phase ($^\circ$); $\cos x=\sin(x+90^\circ)$
+\item Utility $\to$ CH Setting $\to$ \textbf{Load = HighZ} (ke osc/rangkaian). Load 50\,$\Omega$ + beban high-Z $\Rightarrow$ output nyata $\approx2\times$ tampilan
+\item $R_{out}=50\,\Omega$ seri dgn rangkaian;\; tombol CH1 menyala = output ON
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 9
+\begin{rbox}{9. Osiloskop TEXIO DCS-1102B}
+\begin{itemize}
+\item Default $\to$ CH nyala $\to$ Autoset (gagal jika $f<20$\,Hz atau $<10$\,mV; tidak menyalakan CH)
+\item Coupling: DC ``=='' sinyal utuh;\; AC ``$\sim$'' buang DC;\; GND garis 0\,V
+\item Probe x1/x10 = CH $\to$ Probe $\to$ Attenuation (Set to 10X) \textbf{harus sama}
+\item Cursor $1\times$: \textbf{H Cursor} = 2 garis \emph{vertikal} $\to$ waktu $\Delta t$ (H Unit s/Hz/\%/$^\circ$)
+\item Cursor $2\times$: \textbf{V Cursor} = 2 garis \emph{horizontal} $\to$ tegangan $\Delta V$
+\item Beda fase: $\theta=\dfrac{\Delta t}{T}\times360^\circ$; atau H Unit $^\circ$, cursor 1 periode $\to$ \emph{Set Cursor Positions As 100\%} (=360$^\circ$) $\to$ geser cursor 2 ke puncak CH2; atau Measure $\to$ Delay $\to$ Phase
+\item Lead = puncak yg datang duluan (lebih kiri). Measure $\to$ V/I Pk-Pk, Time Frequency
+\item Semua ground (AFG, 2 klip probe) di satu titik
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 10
+\begin{rbox}{10. Cara ukur $f_c$, $f_0$, BW}
+\begin{itemize}
+\item $f_c$: ukur $V_{pp}$ di passband (LPF $f$ rendah, HPF $f$ tinggi) $\to$ sweep $f$ s.d. $V_{out}=0.707\times$ itu; cek $|\theta|\approx45^\circ$
+\item $f_0$: sweep cari $V_R$ maks, atau $V_R$ sefase $V_{in}$ (Phase $\approx0^\circ$, lebih tajam jika $Q$ kecil)
+\item $f_L,f_H$: $0.707\times V_{R,peak}$ kiri \& kanan $f_0$ $\to$ BW, $Q=f_0/\mathrm{BW}$
+\item CH1 = $V_{in}$ (cek tetap), CH2 = output, trigger CH1, baca $f$ di AFG / ``F'' osc
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- 11
+\begin{rbox}{11. Satuan}
+$V_{rms}=\dfrac{V_p}{\sqrt2}=\dfrac{V_{pp}}{2\sqrt2}$,\; $V_{pp}=2V_p$;\quad div $=\dfrac{V}{V/\mathrm{div}}$;\quad $\frac{1}{2\pi}\approx0.159$\\
+p $10^{-12}$\; n $10^{-9}$\; $\mu$ $10^{-6}$\; m $10^{-3}$\; k $10^{3}$\; M $10^{6}$
+\end{rbox}
+
+% ---------------------------------------------------------------- 12
+\begin{rbox}{12. Cek kalkulator}
+\textbf{L = 10\,mH, C = 100\,nF, R = 100\,$\Omega$}: $\sqrt{LC}=3.16\times10^{-5}$\,s, $\omega_0=31.6$\,krad/s, $f_0=5.03$\,kHz, $\sqrt{L/C}=316\,\Omega$, $Q=3.16$, BW $=1.59$\,kHz, $f_L=4.30$\,kHz, $f_H=5.89$\,kHz; $\alpha=5000\,\mathrm{s^{-1}}<\omega_0$ under, $R_{krit}=632\,\Omega$\\[1pt]
+\textbf{Modul LD3 2.1} (1\,k, 3.3\,mH, 100\,nF): $f_0=8.76$\,k, $f_L=1.54$\,k, $f_H=49.8$\,k, BW $=48.2$\,k, $Q=0.18$\\
+\textbf{LD3 1.1} RC 1\,k/100\,$\mu$F: $f_c=1.59$\,Hz ($<$20\,Hz: atur time/div manual)\\
+\textbf{LD2 2.1} step (1\,$\Omega$, 3.3\,mH, 10\,nF): $f_0=27.7$\,kHz, $R_{krit}=1.15$\,k$\Omega$ $\to$ under
+\end{rbox}
+
+\end{multicols}
+\end{document}
