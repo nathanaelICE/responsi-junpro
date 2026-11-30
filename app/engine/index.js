@@ -4,6 +4,7 @@ export { dcSignal, waveSignal, evalSignal, sampleSignal, signalStats } from './s
 export { AFG_ROUT, AFG_WAVES, defaultAfg, afgLimits, afgSet, afgToggleOutput, afgRedrawPhase, afgPreset, afgEmf } from './afg.js';
 export {
   KIT_R, KIT_C, TOLERANCE, CIRCUIT_TYPES, PROBE_LOAD, isActive, defaultCircuit, setPart, redrawKit,
+  KIT_L, KIT_L_DCR, inductorDcr, isRlc, RLC_OUT, RLC_ORDER,
 } from './circuit.js';
 export { LM741, outputWindow } from './opamp.js';
 export { NODES, defaultBench, nodeSignals } from './bench.js';
@@ -22,4 +23,5 @@ export {
 export { AUTOSET_MIN_FREQ, AUTOSET_MIN_VPP, autoset, trigger50 } from './autoset.js';
 export {
   truthTransfer, truthGain, truthCutoff, truthPhase, truthLargeSignal, wrapDeg, TRUTH_QUASI_DC, TRUTH_PEAK_RATIO,
+  truthResonance, RLC_KIND,
 } from './truth.js';

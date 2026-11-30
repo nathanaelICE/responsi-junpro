@@ -7,8 +7,12 @@ import { defaultCircuit, circuitAt, probeAdmittance } from './circuit.js';
 import { limitOutput } from './opamp.js';
 import { defaultScope } from './scope.js';
 
-/** Probe nodes. afg1 and vin are the same electrical node (AFG CH1 drives the circuit input). */
-export const NODES = ['afg1', 'afg2', 'vin', 'vout', 'gnd'];
+/**
+ * Probe nodes. afg1 and vin are the same electrical node (AFG CH1 drives the circuit input).
+ * vmid is the junction inside a series RLC (see RLC_ORDER); in other circuits it is not connected
+ * (reads 0 V, loads nothing).
+ */
+export const NODES = ['afg1', 'afg2', 'vin', 'vout', 'gnd', 'vmid'];
 
 export function defaultBench(rnd = Math.random) {
   return {
@@ -23,7 +27,7 @@ const ONE = C(1);
 
 /**
  * Voltages of every probe node as Signals, plus op-amp limit flags.
- * Returns { nodes: { afg1, afg2, vin, vout, gnd }, flags: { clipped, currentLimited } }.
+ * Returns { nodes: { afg1, afg2, vin, vout, gnd, vmid }, flags: { clipped, currentLimited } }.
  */
 export function nodeSignals(bench) {
   const { afg, circuit, probes } = bench;
@@ -36,10 +40,13 @@ export function nodeSignals(bench) {
   const r0 = at(0), t0 = tin(r0).re;
   const vin = { f0: e1.f0, dc: e1.dc * t0, h: [] };
   const vout = { f0: e1.f0, dc: e1.dc * t0 * r0.H.re, h: [] };
+  const hasMid = r0.Hmid !== undefined;
+  const vmid = hasMid ? { f0: e1.f0, dc: e1.dc * t0 * r0.Hmid.re, h: [] } : dcSignal(0);
   for (const { k, re, im } of e1.h) {
     const r = at(k * e1.f0), x = mul({ re, im }, tin(r)), y = mul(x, r.H);
     vin.h.push({ k, re: x.re, im: x.im });
     vout.h.push({ k, re: y.re, im: y.im });
+    if (hasMid) { const m = mul(x, r.Hmid); vmid.h.push({ k, re: m.re, im: m.im }); }
   }
 
   let out = vout, flags = { clipped: false, currentLimited: false };
@@ -58,5 +65,5 @@ export function nodeSignals(bench) {
     h: e2.h.map(({ k, re, im }) => ({ k, ...mul({ re, im }, t2(k * e2.f0)) })),
   };
 
-  return { nodes: { afg1: vin, afg2, vin, vout: out, gnd: dcSignal(0) }, flags };
+  return { nodes: { afg1: vin, afg2, vin, vout: out, gnd: dcSignal(0), vmid }, flags };
 }

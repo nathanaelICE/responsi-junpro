@@ -22,7 +22,8 @@ test('kit: E12 resistors 100 Ω…1 MΩ and the six capacitors', () => {
   assert.ok(KIT_R.includes(4700) && KIT_R.includes(82000) && KIT_R.includes(10000));
   assert.deepEqual(KIT_C, [1.2e-9, 10e-9, 16e-9, 100e-9, 1e-6, 10e-6]);
   assert.deepEqual(Object.keys(CIRCUIT_TYPES),
-    ['none', 'rc_lpf', 'rc_hpf', 'active_buffer', 'active_divider', 'active_noninv', 'active_inv']);
+    ['none', 'rc_lpf', 'rc_hpf', 'active_buffer', 'active_divider', 'active_noninv', 'active_inv',
+      'rlc_bpf', 'rlc_lpf', 'rlc_hpf', 'rlc_bsf']);
 });
 
 test('setPart draws a hidden actual value within tolerance; rejects values not in the kit', () => {
