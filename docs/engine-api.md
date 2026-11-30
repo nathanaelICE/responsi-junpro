@@ -120,7 +120,7 @@ Unknown `circuit.type` or probe node makes `nodeSignals` throw `RangeError`.
 
 ### AFG (UTG932E)
 
-- `afgSet(bench, ch, key, value, rnd?) → bench` — key ∈ `on, wave, freq, amp, offset, phase, duty, load`. Clamps to the limits (the value being set gives way; changing load or wave re-fits amp/offset/freq). Throws `RangeError` for an unknown key, wave or load. Toggling `on` or changing `freq` redraws `hiddenPhase`.
+- `afgSet(bench, ch, key, value, rnd?) → bench` — key ∈ `on, wave, freq, amp, offset, phase, duty, load`. Clamps to the limits (the value being set gives way; changing load or wave re-fits amp/offset/freq). Throws `RangeError` for an unknown key, wave or load. Toggling `on` or changing `freq` redraws `hiddenPhase` (also when a `wave` change clamps the frequency, e.g. sine 1 MHz → ramp 400 kHz).
 - `afgToggleOutput(bench, ch, rnd?) → bench` — the CH1/CH2 key: selects the channel and toggles its output.
 - `afgPreset(bench, rnd?) → bench` — Utility → System → Preset (factory AFG, outputs off).
 - `afgRedrawPhase(bench, rnd?) → bench` — new hidden Independent-mode phase.
@@ -174,7 +174,7 @@ Unknown `circuit.type` or probe node makes `nodeSignals` throw `RangeError`.
 - `addMeasurement(bench, kind, src = 0, src2 = 1)` — kind ∈ `MEASUREMENTS` keys: `Pk-Pk, Max, Min, Amplitude, Mean, RMS, Frequency, Period, Dutycycle, +Width, Phase`. Ignored when 8 are present. `RangeError` on unknown kind.
 - `removeAllMeasurements(bench)` — Remove Measurement → Remove All.
 - `measureAll(bench, acq) → [{ kind, src, src2?, value, unit, clipped }]` — the measurement strip.
-- `measureTrace(acq, kind, src, src2?) → { value, unit, clipped }` — one item. `value` is `null` when not measurable (channel off, no trace, < 2 rising edges on screen for time items, flat signal). `clipped` = the trace hit the ADC range (show the value with a "?" if you like). Units: `V, Hz, s, %, °`. **Phase** = phase of Source2 relative to Source1 in (−180°, 180°], negative when Source2 lags.
+- `measureTrace(acq, kind, src, src2?) → { value, unit, clipped }` — one item. `value` is `null` when not measurable (channel off, no trace, < 2 rising edges on screen for time items — so exactly one period on screen reads `null`, keep a little more than one period, flat signal). `clipped` = the trace hit the ADC range (show the value with a "?" if you like). Units: `V, Hz, s, %, °`. **Phase** = phase of Source2 relative to Source1 in (−180°, 180°], negative when Source2 lags.
 
 ### Cursors
 
@@ -190,9 +190,11 @@ Unknown `circuit.type` or probe node makes `nodeSignals` throw `RangeError`.
 
 ### Truth (checklist only)
 
-- `truthTransfer(bench, f) → { re, im, mag, phaseDeg }` — vout/vin at f with actual parts, load and probe loading (linear).
-- `truthGain(bench) → number` — K = vout/vin at DC, signed.
-- `truthCutoff(bench) → { f, w, gain0, peakGain } | null` — −3 dB point by numeric search (Hz and rad/s). Low-pass types: first f where |H| < |H(0)|/√2; `rc_hpf`: searched downward from 100 MHz. `peakGain > gain0` flags a response that rises before it falls (not first-order, e.g. inductor load on the passive filter). `null` for `none` or when no crossing exists in 0.01 Hz…100 MHz.
+- `truthTransfer(bench, f) → { re, im, mag, phaseDeg, limited, clipped, currentLimited }` — vout/vin at f with actual parts, load and probe loading (linear). The flags: does the op-amp clip / current-limit when CH1 (its current wave, amplitude, offset) is driven at f (f = 0 → `TRUTH_QUASI_DC` = 1 mHz)? `limited` = either. Always false for passive types. When `limited`, the linear numbers do not describe the bench: use `truthLargeSignal`.
+- `truthGain(bench) → number` — K = vout/vin at DC, signed. Linear. Its flags: `truthTransfer(bench, 0).limited` (whose `.re` is the same number). `rc_hpf` → 0 (H(0)); its pass-band gain is `truthCutoff(bench).passbandGain`.
+- `truthCutoff(bench) → { f, w, gain0, passbandGain, peakGain, firstOrder, limited, clipped, currentLimited } | null` — −3 dB point by numeric search (Hz and rad/s). Low-pass types: first f where |H| < |H(0)|/√2; `rc_hpf`: searched downward from 100 MHz. `passbandGain` = `gain0` = the reference |H| (|H(0)| for low-pass, |H(100 MHz)| for `rc_hpf`). `peakGain` = max |H| before the crossing. `firstOrder = peakGain ≤ TRUTH_PEAK_RATIO · gain0` (1.05); when `false` (e.g. the inductor load resonating with C on the passive filter) **`f` and `w` are `null`** — there is no first-order cutoff. Flags as `truthTransfer(bench, 0)` (pass-band drive, the worst case). `null` for `none` or when no crossing exists in 0.01 Hz…100 MHz.
+- `truthLargeSignal(bench, f = afg.ch[0].freq) → { f, ppRatio, edgePhaseDeg, gain, phaseDeg, limited, clipped, currentLimited } | null` — what the bench shows between vin and vout with CH1 (current wave, amplitude, offset) at f, from the same node signals the scope sees (clipping and current limiting included). `ppRatio` = Pk-Pk vout / Pk-Pk vin (what Pk-Pk measurements or V cursors give); `edgePhaseDeg` = vout relative to vin from their rising mid-level crossings (what the Phase measurement gives, same sign convention; `null` if vout is flat); `gain` / `phaseDeg` = the same at the fundamental only. Unlimited with a sine input, `ppRatio = gain = truthTransfer(bench, f).mag` and `edgePhaseDeg = phaseDeg = .phaseDeg`. `null` when CH1 is off, a DC wave, or f ≤ 0. Does not modify the bench (no hidden-phase redraw). One call ≈ one `nodeSignals`.
+- `TRUTH_QUASI_DC = 1e-3` (Hz), `TRUTH_PEAK_RATIO = 1.05` — constants used above.
 - `truthPhase(bench, nodeA, nodeB) → deg | null` — phase of B relative to A at the common fundamental (same convention as the Phase measurement), from the actual node signals (includes hidden phase, loading, clipping).
 - `wrapDeg(d)` — to (−180, 180].
 
@@ -230,6 +232,12 @@ show r.reason`. Default: `E.scopeDefault`. Never display `afg.hiddenPhase`, `par
   `truthGain(bench)`, `truthTransfer(bench, f)` (`f = 10 * truthCutoff(bench).f` for C4; `mag` and
   `phaseDeg`). All use actual (hidden) component values, the inductor load and the probes' loading
   as currently placed, so measure with the probes where the user has them.
+- When `truthCutoff(bench).limited` / `truthTransfer(bench, f).limited` is true (op-amp clipped or
+  current-limited, e.g. `active_buffer` with the default 10 mH / 25 Ω load), the linear values are
+  not what the student sees: compare K and vo/vi with `truthLargeSignal(bench).ppRatio` and the phase
+  with `.edgePhaseDeg` (at the AFG's current frequency; pass `f` for another one). There is no
+  large-signal cutoff helper: treat ωc as not comparable in that case.
+- `truthCutoff(bench).firstOrder === false` → `f`/`w` are `null` (no −3 dB point to compare).
 - "Output not clipped" (C1): `nodeSignals(bench).flags.clipped` (and `.currentLimited` with a load).
 - "Signal steady (triggered)" (A2): `acquire(bench).status === "Trig'd"` (or `'Stop'` with
   `scope.acq.frozen?.triggered`).
@@ -298,3 +306,15 @@ Circuit / LM741
 - Input common-mode range and slew rate not modelled; op-amp inputs draw no current.
 - Probe loading ignored on op-amp outputs (spec); probes on vin/afg1 and on afg2 load the 50 Ω source.
 - Inductor has no tolerance; winding resistance floored at 1 mΩ.
+
+## Changes after review (2026-11-30)
+
+Additive only, except the one permitted behaviour change marked **changed**. State shape untouched.
+
+- Added `truthLargeSignal(bench, f?)` → `{ f, ppRatio, edgePhaseDeg, gain, phaseDeg, limited, clipped, currentLimited } | null` (review I1).
+- Added fields `limited`, `clipped`, `currentLimited` to `truthTransfer(...)` results (I1).
+- Added fields `firstOrder`, `passbandGain`, `limited`, `clipped`, `currentLimited` to `truthCutoff(...)` results (I1, I2, M6).
+- **Changed:** `truthCutoff(...).f` and `.w` are `null` when `firstOrder` is `false` (peakGain > 1.05 · gain0), where they used to hold a meaningless crossing far above a resonance (I2). Field names unchanged; `null` return for `none` / no crossing unchanged.
+- Added constants `TRUTH_QUASI_DC` (1e-3 Hz) and `TRUTH_PEAK_RATIO` (1.05), exported from `index.js`.
+- `afgSet`: a `wave` change that clamps the frequency now redraws `hiddenPhase`, like any other frequency change (M7).
+- Not changed (M3): Period/Frequency/Phase still need two rising edges of the source on screen. With the trigger at the screen centre and exactly one period on screen there is only one rising and one falling edge; a period from a rising + falling pair is only right at 50 % duty, and reaching beyond the screen would contradict Gating = Screen and need a longer record in `acq`. Documented instead.

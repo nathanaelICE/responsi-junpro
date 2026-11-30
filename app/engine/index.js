@@ -20,4 +20,6 @@ export {
   cursorTimes, cursorVolts,
 } from './cursor.js';
 export { AUTOSET_MIN_FREQ, AUTOSET_MIN_VPP, autoset, trigger50 } from './autoset.js';
-export { truthTransfer, truthGain, truthCutoff, truthPhase, wrapDeg } from './truth.js';
+export {
+  truthTransfer, truthGain, truthCutoff, truthPhase, truthLargeSignal, wrapDeg, TRUTH_QUASI_DC, TRUTH_PEAK_RATIO,
+} from './truth.js';

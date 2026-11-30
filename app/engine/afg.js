@@ -44,7 +44,8 @@ const withChannel = (bench, i, ch, afgPatch = {}) => ({
  * Set one channel parameter (keys: on, wave, freq, amp, offset, phase, duty, load).
  * Values are clamped to the instrument limits; when the parameter being set cannot fit, the
  * value being set is the one that gives way (offset is clamped before amp is reduced).
- * Turning an output on/off or changing a frequency redraws the hidden independent-phase offset.
+ * Turning an output on/off or changing a frequency (also when a wave change clamps it) redraws
+ * the hidden independent-phase offset.
  */
 export function afgSet(bench, i, key, value, rnd = Math.random) {
   if (!CH_KEYS.includes(key)) throw new RangeError(`unknown AFG key ${key}`);
@@ -58,7 +59,8 @@ export function afgSet(bench, i, key, value, rnd = Math.random) {
     ch.amp = clamp(ch.amp, L.ampMin, Math.min(L.ampMax, 2 * (L.peakMax - Math.abs(ch.offset))));
   }
   ch = fitLimits(ch);
-  const redraw = key === 'on' || (key === 'freq' && ch.freq !== old.freq);
+  // Any frequency change redraws, including one forced by a wave change clamping the frequency.
+  const redraw = key === 'on' || ch.freq !== old.freq;
   return withChannel(bench, i, ch, redraw ? { hiddenPhase: rnd() * 360 } : {});
 }
 
