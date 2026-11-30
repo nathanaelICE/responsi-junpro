@@ -45,12 +45,13 @@ Conventions
       Rf: { nom: 10000, act },
       Rg: { nom: 10000, act },
       C:  { nom: 10e-9, act },             // nom from KIT_C, act = nom ± 10 %
+      L:  { nom: 3.3e-3, act, r: 10 },     // series-RLC inductor: nom from KIT_L, act = nom ± 10 %, r = nominal winding resistance (Ω, no tolerance)
     },
     load:  { on: false, L: 10e-3, r: 25 }, // inductor on vout to ground: H, Ω (winding resistance)
     rails: { vpos: 5, vneg: -5 },          // V, op-amp supplies; vneg = 0 for single supply
   },
   probes: [                          // physical probe of scope CH1, CH2
-    { node: 'afg1', sw: 1 },         // node: 'afg1' | 'afg2' | 'vin' | 'vout' | 'gnd'; sw: 1 | 10 (probe body switch)
+    { node: 'afg1', sw: 1 },         // node: 'afg1' | 'afg2' | 'vin' | 'vout' | 'gnd' | 'vmid'; sw: 1 | 10 (probe body switch)
     { node: 'afg2', sw: 1 },
   ],
   scope: {                           // = defaultScope(), the manual's Default table
@@ -98,9 +99,22 @@ Constants: `CIRCUIT_TYPES` (type → parts used):
 | `active_divider` | R1, R2, C | R1 series, C ∥ R2 to ground, follower: K = R2/(R1+R2), ωc = 1/((R1∥R2)C) |
 | `active_noninv` | R1, C, Rf, Rg | rc_lpf into a non-inverting stage, K = 1 + Rf/Rg |
 | `active_inv` | R1, Rf, C | R1 into the inverting input, Rf ∥ C feedback: K = −Rf/R1, ωc = 1/(Rf C) |
+| `rlc_bpf` | R1, L, C | series RLC, vin –L– vmid –C– vout –R1– gnd: vout across R (band-pass) |
+| `rlc_lpf` | R1, L, C | series RLC, vin –R1– vmid –L– vout –C– gnd: vout across C (low-pass, resonance peak) |
+| `rlc_hpf` | R1, L, C | series RLC, vin –R1– vmid –C– vout –L– gnd: vout across L incl. its r (high-pass) |
+| `rlc_bsf` | R1, L, C | series RLC, vin –R1– vout –L– vmid –C– gnd: vout across L+C (band-stop) |
+
+Series RLC: exact phasor solution of the three-element ladder (admittances, so an open C at f = 0 is
+exact) with the inductor as r + jωL, probe admittances on vout and vmid, the inductor load (if on) on
+vout, and probes on vin loading the AFG's 50 Ω like every other type. The output element always sits
+at the grounded end, as a grounded scope probe needs. `vmid` is the junction between the first two
+elements (between L and C for `rlc_bsf`); in every other circuit `vmid` is not connected: it reads 0 V
+and loads nothing.
 
 `KIT_R` (49 E12 values, 100 Ω … 1 MΩ), `KIT_C` = `[1.2e-9, 10e-9, 16e-9, 100e-9, 1e-6, 10e-6]`,
-`TOLERANCE = { R: 0.05, C: 0.1 }`, `PROBE_LOAD = { 1: {R: 1e6, C: 116e-12}, 10: {R: 10e6, C: 12e-12} }`,
+`KIT_L` = `[5.6e-6, 100e-6, 1e-3, 3.3e-3, 10e-3, 100e-3]` with `KIT_L_DCR` = `[0.5, 1, 3, 10, 25, 200]` Ω
+(same index; `inductorDcr(L)` looks one up), `isRlc(type)`, `RLC_OUT` (type → `'R' | 'C' | 'L' | 'LC'`),
+`RLC_ORDER` (type → `{ chain, vout, vmid }`), `TOLERANCE = { R: 0.05, C: 0.1, L: 0.1 }`, `PROBE_LOAD = { 1: {R: 1e6, C: 116e-12}, 10: {R: 10e6, C: 12e-12} }`,
 `LM741 = { gbw: 1e6, a0: 2e5, rOut: 75, swing: 1.5, iLim: 0.025 }`, `NODES`, `AFG_WAVES`, `AFG_ROUT = 50`,
 `DIV_X = 10`, `DIV_Y = 8`, `ADC_DIV = 5`, `VDIV_STEPS` (13 values at 1X), `TDIV_STEPS`, `ATTEN_STEPS`,
 `MEASUREMENTS` (kind → unit), `MAX_MEASUREMENTS = 8`, `AUTOSET_MIN_FREQ = 20`, `AUTOSET_MIN_VPP = 0.01`.
@@ -115,7 +129,7 @@ Unknown `circuit.type` or probe node makes `nodeSignals` throw `RangeError`.
 ### Bench and signals
 
 - `defaultBench(rnd?) → bench` — factory AFG (outputs off), circuit `none` with tolerances drawn, probes on afg1/afg2 x1, factory scope.
-- `nodeSignals(bench) → { nodes: { afg1, afg2, vin, vout, gnd }, flags: { clipped, currentLimited } }` — node voltages as Signals. `afg1` and `vin` are the same node. `flags` describe the op-amp output (always false for passive types).
+- `nodeSignals(bench) → { nodes: { afg1, afg2, vin, vout, gnd, vmid }, flags: { clipped, currentLimited } }` — node voltages as Signals (`vmid` = 0 V outside a series RLC). `afg1` and `vin` are the same node. `flags` describe the op-amp output (always false for passive types).
 - A **Signal** is `{ f0, dc, h: [{ k, re, im }] }`: x(t) = dc + Σ Re((re + j·im)·e^{j2π k f0 t}); f0 = 0 is pure DC. Helpers: `evalSignal(sig, t)`, `sampleSignal(sig, t0, dt, n) → Float64Array`, `signalStats(sig) → {min, max, mean}`, `waveSignal({wave, freq, amp, offset, phase, duty})`, `dcSignal(v)` (handy for the AFG screen's preview).
 
 ### AFG (UTG932E)
@@ -129,8 +143,8 @@ Unknown `circuit.type` or probe node makes `nodeSignals` throw `RangeError`.
 
 ### Circuit
 
-- `setPart(bench, name, nominal, rnd?) → bench` — name ∈ `R1, R2, Rf, Rg, C`; nominal must be in `KIT_R` / `KIT_C` (else `RangeError`); draws the hidden actual value.
-- `redrawKit(bench, rnd?) → bench` — "new kit": redraw every actual value.
+- `setPart(bench, name, nominal, rnd?) → bench` — name ∈ `R1, R2, Rf, Rg, C, L`; nominal must be in `KIT_R` / `KIT_C` / `KIT_L` (else `RangeError`); draws the hidden actual value (L also gets its nominal `r`).
+- `redrawKit(bench, rnd?) → bench` — "new kit": redraw every actual value (an inductor keeps its `r`).
 - `isActive(type) → boolean`. `outputWindow(rails) → { lo, hi }` (op-amp output range, for the bench strip if wanted).
 
 ### Scope state reducers
@@ -192,9 +206,19 @@ Unknown `circuit.type` or probe node makes `nodeSignals` throw `RangeError`.
 
 - `truthTransfer(bench, f) → { re, im, mag, phaseDeg, limited, clipped, currentLimited }` — vout/vin at f with actual parts, load and probe loading (linear). The flags: does the op-amp clip / current-limit when CH1 (its current wave, amplitude, offset) is driven at f (f = 0 → `TRUTH_QUASI_DC` = 1 mHz)? `limited` = either. Always false for passive types. When `limited`, the linear numbers do not describe the bench: use `truthLargeSignal`.
 - `truthGain(bench) → number` — K = vout/vin at DC, signed. Linear. Its flags: `truthTransfer(bench, 0).limited` (whose `.re` is the same number). `rc_hpf` → 0 (H(0)); its pass-band gain is `truthCutoff(bench).passbandGain`.
-- `truthCutoff(bench) → { f, w, gain0, passbandGain, peakGain, firstOrder, limited, clipped, currentLimited } | null` — −3 dB point by numeric search (Hz and rad/s). Low-pass types: first f where |H| < |H(0)|/√2; `rc_hpf`: searched downward from 100 MHz. `passbandGain` = `gain0` = the reference |H| (|H(0)| for low-pass, |H(100 MHz)| for `rc_hpf`). `peakGain` = max |H| before the crossing. `firstOrder = peakGain ≤ TRUTH_PEAK_RATIO · gain0` (1.05); when `false` (e.g. the inductor load resonating with C on the passive filter) **`f` and `w` are `null`** — there is no first-order cutoff. Flags as `truthTransfer(bench, 0)` (pass-band drive, the worst case). `null` for `none` or when no crossing exists in 0.01 Hz…100 MHz.
+- `truthCutoff(bench) → { f, w, gain0, passbandGain, peakGain, firstOrder, limited, clipped, currentLimited } | null` — −3 dB point by numeric search (Hz and rad/s). Low-pass types: first f where |H| < |H(0)|/√2; `rc_hpf` and `rlc_hpf`: searched downward from 100 MHz (for the series RLC types use `truthResonance`). `passbandGain` = `gain0` = the reference |H| (|H(0)| for low-pass, |H(100 MHz)| for `rc_hpf`). `peakGain` = max |H| before the crossing. `firstOrder = peakGain ≤ TRUTH_PEAK_RATIO · gain0` (1.05); when `false` (e.g. the inductor load resonating with C on the passive filter) **`f` and `w` are `null`** — there is no first-order cutoff. Flags as `truthTransfer(bench, 0)` (pass-band drive, the worst case). `null` for `none` or when no crossing exists in 0.01 Hz…100 MHz.
 - `truthLargeSignal(bench, f = afg.ch[0].freq) → { f, ppRatio, edgePhaseDeg, gain, phaseDeg, limited, clipped, currentLimited } | null` — what the bench shows between vin and vout with CH1 (current wave, amplitude, offset) at f, from the same node signals the scope sees (clipping and current limiting included). `ppRatio` = Pk-Pk vout / Pk-Pk vin (what Pk-Pk measurements or V cursors give); `edgePhaseDeg` = vout relative to vin from their rising mid-level crossings (what the Phase measurement gives, same sign convention; `null` if vout is flat); `gain` / `phaseDeg` = the same at the fundamental only. Unlimited with a sine input, `ppRatio = gain = truthTransfer(bench, f).mag` and `edgePhaseDeg = phaseDeg = .phaseDeg`. `null` when CH1 is off, a DC wave, or f ≤ 0. Does not modify the bench (no hidden-phase redraw). One call ≈ one `nodeSignals`.
 - `TRUTH_QUASI_DC = 1e-3` (Hz), `TRUTH_PEAK_RATIO = 1.05` — constants used above.
+- `truthResonance(bench, { ref = 'vin' }?) → { kind, f0, w0, fL, fH, bw, Q, peakGain, gainAtF0, refGain, fPeak, f90, phaseAtF0 } | null` — series RLC (`rlc_*`) by numeric search on the actual transfer function (actual L and C, the winding resistance r, R, the inductor load if on, and the probes' loading where they are now); `null` for other types. `ref: 'vin'` → H = vout/vin at the circuit input (CH1 on vin, CH2 on vout: the AFG's 50 Ω is outside this ratio); `ref: 'emf'` → H = vout/EMF with the 50 Ω in the loop (vout against a fixed AFG setting).
+  - `kind` = `RLC_KIND[type]`: `'bandpass'` (across R), `'lowpass'` (C), `'highpass'` (L), `'bandstop'` (L+C).
+  - `f0` (Hz), `w0` (rad/s): bandpass → max |H|; bandstop → min |H|; lowpass / highpass → maximum series current (X_L = X_C including r: the module's f_o, "impedansi minimum, arus maksimum").
+  - `gainAtF0` = |H(f0)|, `phaseAtF0` its phase (deg, electrical convention).
+  - `refGain` — the level −3 dB is taken from: bandpass the peak (= gainAtF0), bandstop and lowpass |H(0)|, highpass 1.
+  - `fL`, `fH` — where |H| = refGain/√2 below / above f0 (bandpass, bandstop; `null` when not found in 1 mHz…1 GHz; always `null` for lowpass / highpass). `bw = fH − fL`, `Q = f0/bw`. Lowpass / highpass: `bw = null`, `Q = gainAtF0/refGain` (V_C or V_L at resonance over vin).
+  - `peakGain` — max |H| within ±1.5 decades of the LC frequency (bandstop: refGain); `fPeak` its frequency for lowpass / highpass when |H| rises above refGain (else `null`; bandpass: f0).
+  - `f90` — lowpass / highpass: where H is at −90° / +90° (nearest f0). Equals f0 for an unloaded lowpass; for highpass the winding resistance pulls it below f0 (3.3 mH/10 Ω, 1 kΩ, 100 nF: 7.3 kHz vs 8.76 kHz). `null` for bandpass / bandstop.
+  - Phase at any frequency: `truthTransfer(bench, f).phaseDeg` (existing helper). About 0.5 ms per call.
+- `RLC_KIND` — type → kind, as above.
 - `truthPhase(bench, nodeA, nodeB) → deg | null` — phase of B relative to A at the common fundamental (same convention as the Phase measurement), from the actual node signals (includes hidden phase, loading, clipping).
 - `wrapDeg(d)` — to (−180, 180].
 
@@ -249,6 +273,9 @@ show r.reason`. Default: `E.scopeDefault`. Never display `afg.hiddenPhase`, `par
 - Settings items read the state directly (`afg.ch[0].wave`, `.load`, `scope.ch[0].coupling`,
   `.vdiv`, `probes[0].sw`, …). Displayed V/div is `scope.ch[i].vdiv`.
 - "New kit" button: `redrawKit(bench, rnd)`.
+- RLC paper: `truthResonance(bench)` with the probes as placed (CH1 on vin, CH2 on vout); f0 for
+  lowpass / highpass may be matched against `f0`, `fPeak` or `f90` (all three are what a student can
+  reasonably call resonance on the bench); phase and dB at the AFG frequency from `truthTransfer`.
 
 ## Decisions
 
@@ -274,7 +301,7 @@ show r.reason`. Default: `E.scopeDefault`. Never display `afg.hiddenPhase`, `par
 - **Measurements on the screen record** (Gating = Screen, the default) at the requested `npts`.
 - **Pulse** is not a separate wave; square with Duty covers it (the UI may map the Pulse key to
   square or leave it inert). Ramp is symmetry 100 % only (no Symmetry parameter in the state).
-- Default circuit parts 10 kΩ / 10 kΩ / 10 kΩ / 10 kΩ / 10 nF; default inductor 10 mH / 25 Ω.
+- Default circuit parts 10 kΩ / 10 kΩ / 10 kΩ / 10 kΩ / 10 nF, series-RLC inductor 3.3 mH (r 10 Ω); default inductor load 10 mH / 25 Ω.
 
 ## Not from the manual (modelling guesses)
 
@@ -307,6 +334,17 @@ Circuit / LM741
 - Probe loading ignored on op-amp outputs (spec); probes on vin/afg1 and on afg2 load the 50 Ω source.
 - Inductor has no tolerance; winding resistance floored at 1 mΩ.
 
+Series RLC
+- Inductor kit: the lab module's 3.3 mH (Unit 3 Percobaan 2.1 and Unit 2 Percobaan 2.1) plus 5.6 µH, 100 µH, 1 mH, 10 mH, 100 mH. Winding resistances are guesses for small radial/axial chokes: 5.6 µH 0.5 Ω (same as the existing load preset), 100 µH 1 Ω, 1 mH 3 Ω, 3.3 mH 10 Ω, 10 mH 25 Ω (same as the default load), 100 mH 200 Ω. r has no tolerance; L is ±10 %.
+- No core loss, no self-capacitance / self-resonance of the inductor, no ESR of the capacitor; r is frequency-independent (no skin effect).
+- Element order (output element grounded; vmid between the first two) is a choice; the lab module's Gambar 3 has R, then node A, then L, then C to ground, which is `rlc_lpf` with vmid = node A.
+- `vmid` outside a series RLC is "not connected" (0 V, no load) rather than an error, so a probe left there after changing the circuit does not break a saved bench.
+- R uses the existing E12 kit (100 Ω…1 MΩ): Unit 2's 1 Ω / 10 Ω transient values are not in it.
+
+UI / checklist (series RLC)
+- Bench strip: the inductor-load fieldset is hidden for the RLC types unless the load is on (it is not part of the series RLC; it also keeps the strip no taller with three pickers). The R picker is labelled R (state name R1). The L picker shows "value · r".
+- The RLC paper is a practice paper written in the sheet's style for the announced material, not a sheet from past years. It unlocks after A1–A4 (paper field `track: 'rlc'`; `prerequisites(id)` in `papers.js`), and B1 needs A1–A4 only. New kit clears its paraf like B and C.
+
 UI (`app/ui/`, `app/main.js`) — panel behaviour the notes do not describe
 - AFG CH1/CH2 key selects the channel and toggles its output in one press (the notes do not say one or two presses). Clicking a channel tab on the AFG screen selects it without toggling; this is a virtual-only convenience (the real screen is not touch).
 - AFG Pulse soft key = square wave with the Duty parameter selected (no separate pulse wave). Ramp shows a fixed, greyed "Symmetry 100.0 %" (settable on the real AFG). The DC wave's only parameter row is labelled "Offset" (the manual's DC procedure names no soft key). Wave → Page Down shows DC, Noise (inert), Page Up.
@@ -321,6 +359,15 @@ UI (`app/ui/`, `app/main.js`) — panel behaviour the notes do not describe
 - Autoset: failure messages use the engine reason, except a flat ~0 V input on every channel that is on reads "no signal detected". Undo Autoset (bottom menu after a successful Autoset) restores the scope state from before it (UI-side).
 - Force-Trig: with Single armed it completes the acquisition with a free-running capture; in Run with no trigger it shows one free-running frame until a real trigger replaces it.
 - Bench strip: inductor presets "5.6 µH (kit Unit 4)" with r = 0.5 Ω (r is a guess) and 10 mH with 25 Ω; rail presets ±5, ±12, ±2.5, +5/0 V.
+
+## Series RLC (2026-11-30, additive)
+
+- `circuit.parts.L = { nom, act, r }` (default 3.3 mH, r 10 Ω). Older saved benches lack it; the
+  page's `fillDefaults` adds it on load (tested in `tests/engine/rlc.test.js`).
+- New circuit types `rlc_bpf`, `rlc_lpf`, `rlc_hpf`, `rlc_bsf`; new probe node `vmid` (end of `NODES`).
+- `circuitAt(...)` results gain `Hmid` (vmid/vin) for the RLC types; `nodeSignals(...).nodes.vmid`.
+- New exports: `KIT_L`, `KIT_L_DCR`, `inductorDcr`, `isRlc`, `RLC_OUT`, `RLC_ORDER`, `truthResonance`, `RLC_KIND`; `TOLERANCE.L`.
+- `truthCutoff` treats `rlc_hpf` like `rc_hpf` (search from 100 MHz down). Nothing else changed for the existing types.
 
 ## Changes after review (2026-11-30)
 
