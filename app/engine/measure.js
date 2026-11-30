@@ -17,7 +17,6 @@ export function addMeasurement(bench, kind, src = 0, src2 = 1) {
   if (list.length >= MAX_MEASUREMENTS) return bench;
   return withScope(bench, { measure: [...list, kind === 'Phase' ? { kind, src, src2 } : { kind, src }] });
 }
-export const removeMeasurement = (bench, index) => withScope(bench, { measure: bench.scope.measure.filter((_, i) => i !== index) });
 /** Measure → Remove Measurement → Remove All. */
 export const removeAllMeasurements = bench => withScope(bench, { measure: [] });
 
