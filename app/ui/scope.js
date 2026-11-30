@@ -207,7 +207,7 @@ export function mountScope(root, { store, act }) {
         ];
       case 'remove':
         return [
-          { t: 'Select<br>Measurement', a: inert('Removing a single item') },
+          { t: 'Select<br>Measurement', on: ui.popup?.group === 'remove', a: openRemoveList },
           { t: 'Remove All', a: () => { act(E.removeAllMeasurements); say('All measurements removed'); } },
         ];
       case 'trigsrc': {
@@ -250,7 +250,29 @@ export function mountScope(root, { store, act }) {
     else say(kind === 'Phase' ? `Added: Phase CH${ui.measSrc[0] + 1}→CH${ui.measSrc[1] + 1}` : `Added: CH${ui.measSrc[0] + 1} ${item}`);
     ui.popup = null;
   }
+  // Remove Measurement → Select Measurement: list of the shown items; VARIABLE highlights, Select removes.
+  const measName = m => (m.kind === 'Phase' ? `CH${m.src + 1}→CH${m.src2 + 1} Phase` : `CH${m.src + 1} ${m.kind}`);
+  function openRemoveList() {
+    if (bench().scope.measure.length === 0) { ui.popup = null; say('No measurement to remove'); return; }
+    ui.popup = { group: 'remove', idx: 0 };
+  }
+  function removeAt(i) {
+    const list = bench().scope.measure;
+    if (!(i >= 0 && i < list.length)) return;
+    const name = measName(list[i]);
+    // no engine reducer for a single item: plain patch of scope.measure
+    act(x => ({ ...x, scope: { ...x.scope, measure: x.scope.measure.filter((_, j) => j !== i) } }));
+    say(`Removed: ${name}`);
+    const left = bench().scope.measure.length;
+    if (left === 0) ui.popup = null;
+    else ui.popup.idx = Math.min(i, left - 1);
+  }
   function popupMove(n) {
+    if (ui.popup.group === 'remove') {
+      const len = bench().scope.measure.length;
+      ui.popup.idx = Math.max(0, Math.min(len - 1, ui.popup.idx + n));
+      return;
+    }
     const items = GROUPS[ui.popup.group];
     let i = ui.popup.idx;
     for (let k = 0; k < Math.abs(n); k++) {
@@ -277,7 +299,8 @@ export function mountScope(root, { store, act }) {
     else if (sc.cursor.mode !== 'off') act(x => E.cursorMove(x, n * CURSOR_STEP));
   }
   function select() {
-    if (ui.popup) popupAdd();
+    if (ui.popup?.group === 'remove') removeAt(ui.popup.idx);
+    else if (ui.popup) popupAdd();
     else if (bench().scope.cursor.mode !== 'off') act(E.cursorSelectNext);
   }
   function turnLevel(n) {
@@ -481,9 +504,10 @@ export function mountScope(root, { store, act }) {
     $('#sc-cursor').textContent = cursorText(E.cursorReadout(b, shown ?? acq));
     $('#sc-cursor').style.display = cur.mode === 'off' ? 'none' : '';
     const meas = E.measureAll(b, shown ?? acq);
-    $('#sc-meas').innerHTML = meas.map(m => (m.kind === 'Phase'
-      ? `<span class="m ch${m.src + 1}"><i>${m.src + 1}</i>→<i class="ch${m.src2 + 1}">${m.src2 + 1}</i> Phase ${fmtMeas(m)}</span>`
-      : `<span class="m ch${m.src + 1}"><i>${m.src + 1}</i> ${m.kind} ${fmtMeas(m)}</span>`)).join('');
+    const hiMeas = ui.popup?.group === 'remove' ? ui.popup.idx : -1;
+    $('#sc-meas').innerHTML = meas.map((m, k) => (m.kind === 'Phase'
+      ? `<span class="m ch${m.src + 1}${k === hiMeas ? ' hi' : ''}"><i>${m.src + 1}</i>→<i class="ch${m.src2 + 1}">${m.src2 + 1}</i> Phase ${fmtMeas(m)}</span>`
+      : `<span class="m ch${m.src + 1}${k === hiMeas ? ' hi' : ''}"><i>${m.src + 1}</i> ${m.kind} ${fmtMeas(m)}</span>`)).join('');
     const msg = $('.sc-msg');
     msg.textContent = ui.msg;
     msg.style.display = ui.msg ? '' : 'none';
@@ -509,6 +533,13 @@ export function mountScope(root, { store, act }) {
     const el = $('.sc-popup');
     if (!ui.popup) { el.style.display = 'none'; return; }
     el.style.display = '';
+    if (ui.popup.group === 'remove') {
+      el.innerHTML = '<div class="pt">Select Measurement</div>'
+        + bench().scope.measure.map((m, i) => `<div class="pi${i === ui.popup.idx ? ' hi' : ''}" data-idx="${i}">${measName(m)}</div>`).join('')
+        + '<div class="ph">VARIABLE to move, Select to remove (or click)</div>';
+      for (const it of el.querySelectorAll('.pi')) it.addEventListener('click', () => { removeAt(Number(it.dataset.idx)); render(); });
+      return;
+    }
     el.innerHTML = `<div class="pt">${ui.popup.group} · Source1 CH${ui.measSrc[0] + 1}${ui.popup.group === 'Delay' ? ` · Source2 CH${ui.measSrc[1] + 1}` : ''}</div>`
       + GROUPS[ui.popup.group].map((n, i) => `<div class="pi${modelled(n) ? '' : ' dim'}${i === ui.popup.idx ? ' hi' : ''}" data-item="${n}">${n}</div>`).join('')
       + '<div class="ph">VARIABLE to move, Select to add (or click)</div>';
@@ -519,6 +550,10 @@ export function mountScope(root, { store, act }) {
     const sc = bench().scope;
     // a channel menu for a channel that is now off closes
     if (ui.menu?.startsWith('ch') && !sc.ch[Number(ui.menu[2])].on) setMenu(null);
+    if (ui.popup?.group === 'remove') {
+      if (sc.measure.length === 0) ui.popup = null;
+      else ui.popup.idx = Math.min(ui.popup.idx, sc.measure.length - 1);
+    }
     bottomActions = fill(bottomBtns, bottomItems());
     sideActions = fill(sideBtns, sideItems());
     renderPopup();

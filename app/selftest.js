@@ -155,6 +155,21 @@ export async function run(T) {
     check('A4 cursor readout box shows Δ180.0°', s.cursor.includes('Δ180.0°'), JSON.stringify(s.cursor));
     check("A4 still Trig'd", s.status === "Trig'd", s.status);
 
+    // ---- Measure → Remove Measurement → Select Measurement: remove one item
+    const kinds = () => store.get().bench.scope.measure.map(m => m.kind).join(',');
+    check('strip before removal', kinds() === 'Max,Min,Pk-Pk,Period,Phase', kinds());
+    key('scope.measure'); soft('scope', 'Remove Measurement'); soft('scope', 'Select Measurement');
+    turn('scope.variable', 1); // highlight item 2 (CH1 Min)
+    s = screen();
+    check('Select Measurement highlights CH1 Min in the list and the strip',
+      el('#scope .sc-popup .pi.hi').textContent === 'CH1 Min' && el('#sc-meas .m.hi').textContent.includes('Min'),
+      `${el('#scope .sc-popup .pi.hi')?.textContent} / ${el('#sc-meas .m.hi')?.textContent}`);
+    key('scope.select');
+    s = screen();
+    check('Select removes only that item', kinds() === 'Max,Pk-Pk,Period,Phase' && !s.meas.includes('Min'), `${kinds()} | ${s.meas}`);
+    el('#scope .sc-popup [data-idx="3"]').click(); // click CH1→CH2 Phase in the list
+    check('clicking a list item removes it', kinds() === 'Max,Pk-Pk,Period', kinds());
+
     // ---- Run/Stop and Single
     key('scope.runstop');
     s = screen();

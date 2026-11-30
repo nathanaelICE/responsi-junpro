@@ -40,7 +40,8 @@ returns the AFG, circuit, probes and scope to the factory state (the checklist i
     them. H Unit S/Hz/%/°, V Unit Base/%; **Set Cursor Positions As 100%** (enabled in %, °) stores
     the 0-100 % / 0-360° reference.
   - `Measure` → Add Measurement → V/I, Time, Delay (pick with VARIABLE + Select, or click; Source1 /
-    Source2 on the side menu) and Remove Measurement → Remove All.
+    Source2 on the side menu) and Remove Measurement → Select Measurement (VARIABLE highlights an item,
+    Select removes it, or click it) / Remove All.
   - Trigger `Menu` → Source, Slope, Level (TTL / ECL / 50%), Mode Auto/Normal; `50%`, `Force-Trig`.
   - `Autoset` (does not turn channels on, fails below 20 Hz), `Run/Stop`, `Single`, `Default`.
   - Not modelled (inert, they say so): Mode/modulation, Arb, Acquire, Display, Utility, Gating,
