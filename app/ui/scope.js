@@ -7,8 +7,9 @@ import * as E from '../engine/index.js';
 import { makeKnob, makeKey } from './knob.js';
 import { si, scaleLabel, scopeFreq, hposLabel } from './format.js';
 
-const PX = 60; // canvas pixels per division (10 × 8 div → 600 × 480)
-const W = E.DIV_X * PX, H = E.DIV_Y * PX;
+// Graticule size in CSS pixels; fit() scales it to the window height (10 × 8 div kept).
+const GH_MAX = 480, GH_MIN = 240;
+let PX = 60, W = E.DIV_X * PX, H = E.DIV_Y * PX;
 const CH_COLOR = ['#f4e04d', '#35a9ff'];
 const COUPLING_SYM = { dc: '==', ac: '~', gnd: '⏚' };
 const CURSOR_STEP = 0.02; // divisions per VARIABLE detent (about one screen pixel)
@@ -52,7 +53,6 @@ export function mountScope(root, { store, act }) {
     <div class="panel-title"><b>TEXIO</b> DCS-1102B <span>Digital Storage Oscilloscope · 100MHz 2ch</span></div>
     <div class="scope-body">
       <div class="sc-left">
-        <div class="sc-hdr"><span class="dim">MENU keys under and beside the screen</span></div>
         <div class="sc-screenrow">
           <div class="sc-screen">
             <div class="sc-top"><span class="sc-mem">10k pts</span><span class="sc-membar"><i></i></span><span class="sc-trigstat" id="sc-trigstat"></span></div>
@@ -71,19 +71,56 @@ export function mountScope(root, { store, act }) {
         </div>
       </div>
       <div class="sc-controls">
-        <div class="grp grp-var"><div class="sc-varknob"></div><div class="sc-select"></div></div>
-        <div class="grp grp-fn"><div class="grp-t">Function</div><div class="sc-fn"></div></div>
-        <div class="grp grp-run"><div class="sc-run"></div></div>
-        <div class="grp grp-h"><div class="grp-t">HORIZONTAL</div><div class="sc-h"></div></div>
-        <div class="grp grp-trig"><div class="grp-t">TRIGGER</div><div class="sc-trig"></div></div>
-        <div class="grp grp-v"><div class="grp-t">VERTICAL</div><div class="sc-v"></div></div>
+        <div class="ccol">
+          <div class="grp grp-var"><div class="sc-varknob"></div><div class="sc-select"></div></div>
+          <div class="grp grp-fn"><div class="grp-t">Function</div><div class="sc-fn"></div></div>
+          <div class="grp grp-run"><div class="sc-run"></div></div>
+        </div>
+        <div class="ccol">
+          <div class="grp grp-h"><div class="grp-t">HORIZONTAL</div><div class="sc-h"></div></div>
+          <div class="grp grp-trig"><div class="grp-t">TRIGGER</div><div class="sc-trig"></div></div>
+        </div>
+        <div class="ccol">
+          <div class="grp grp-v"><div class="grp-t">VERTICAL</div><div class="sc-v"></div></div>
+        </div>
       </div>
     </div>`;
   const $ = s => root.querySelector(s);
   const canvas = $('.sc-grat canvas'), g = canvas.getContext('2d');
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-  canvas.width = W * dpr; canvas.height = H * dpr;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  function sizeCanvas(gh) {
+    PX = gh / E.DIV_Y; W = E.DIV_X * PX; H = gh;
+    root.style.setProperty('--gh', `${gh}px`);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  sizeCanvas(GH_MAX);
+
+  /**
+   * Scale the graticule to the window: if the whole page fits without scrolling at a graticule of
+   * at least 360 px, use that; otherwise make the scope panel alone fit the window (scroll once,
+   * then the screen, bottom soft keys, side keys and controls are all visible).
+   */
+  function fit() {
+    const vh = window.innerHeight;
+    const gratH = $('.sc-grat').offsetHeight;
+    const colH = $('.sc-left').offsetHeight;
+    const chrome = root.offsetHeight - root.querySelector('.scope-body').offsetHeight + colH - gratH;
+    const top = root.getBoundingClientRect().top + window.scrollY;
+    const hdr = document.querySelector('header.top')?.offsetHeight ?? 0; // sticky: covers the top when scrolled
+    const ghAll = vh - top - chrome - 14, ghFit = vh - hdr - chrome - 6;
+    const gh = Math.floor(Math.max(GH_MIN, Math.min(GH_MAX, ghAll >= 360 ? ghAll : ghFit)) / 8) * 8;
+    if (Math.abs(gh - H) >= 1) { sizeCanvas(gh); invalidate(); }
+  }
+  let fitQueued = false;
+  const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fit(); }); } };
+  window.addEventListener('resize', queueFit);
+  // the AFG + bench row can change height (drawer open, circuit type); refit when it does
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(queueFit);
+    for (const id of ['afg', 'bench']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+  }
+  queueFit();
 
   const say = text => {
     ui.msg = text;
@@ -320,7 +357,10 @@ export function mountScope(root, { store, act }) {
     }),
     acquire: makeKey('scope.acquire', 'Acquire', () => { inert('Acquire')(); render(); }),
     display: makeKey('scope.display', 'Display', () => { inert('Display')(); render(); }),
-    utility: makeKey('scope.utility', 'Utility', () => { inert('Utility')(); render(); }),
+    utility: makeKey('scope.utility', 'Utility', () => {
+      say('Utility: not modelled on this bench (Phase Sync is on the AFG: Utility → System → Phase Sync)');
+      render();
+    }),
   };
   $('.sc-fn').append(...Object.values(fnKeys));
 
