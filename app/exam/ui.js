@@ -4,7 +4,7 @@
 import { PAPERS, SECTIONS, paperById } from './papers.js';
 import { check } from './checks.js';
 import { parseNums, parseList } from './parse.js';
-import { normalizeExam, latch, setAnswer, setPaper, setUnlockAll, clearSigned, newKit, isUnlocked, isComplete, checkAnswers, recordKinds } from './state.js';
+import { normalizeExam, latch, setAnswer, setPaper, setUnlockAll, clearSigned, newKit, isUnlocked, isComplete, checkAnswers, recordKinds, blockingPaper } from './state.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -56,7 +56,7 @@ export function mountChecklist(el, store) {
     h('h2', { text: 'Lembar Penilaian Responsi' }),
     h('div', { class: 'xl-tools' },
       h('label', { class: 'xl-unlock', title: 'Unlock every paper (practice without the gating)' }, unlock, ' buka semua'),
-      h('button', { type: 'button', class: 'xl-btn', title: 'Redraw the hidden component tolerances (clears the B/C paraf)',
+      h('button', { type: 'button', class: 'xl-btn', title: 'Redraw the hidden component tolerances (clears the RLC, B and C paraf)',
         onclick: () => store.update(s => newKit(s)) }, 'New kit')));
   const tabs = h('nav', { class: 'xl-tabs' });
   const tabBtn = new Map();
@@ -103,7 +103,7 @@ export function mountChecklist(el, store) {
       kids.push(fs);
     }
     if (!unlocked) {
-      const prev = PAPERS[idx - 1];
+      const prev = paperById(blockingPaper(exam, p.id)) ?? PAPERS[idx - 1];
       kids.push(h('p', { class: 'xl-locked', text: `Terkunci: selesaikan ${paperTitle(prev)} dulu (or tick "buka semua").` }));
       list = null; status = null; nextBtn = null;
     } else {

@@ -9,7 +9,7 @@
 // }
 
 import * as E from '../engine/index.js';
-import { PAPER_IDS } from './papers.js';
+import { PAPER_IDS, prerequisites } from './papers.js';
 import { check, paperIdOf } from './checks.js';
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -69,12 +69,16 @@ export const isComplete = (exam, paperId) => {
   return itemIds(paperId).every(id => s[id]);
 };
 
-/** Unlocked: "buka semua", or every earlier paper complete. */
+/**
+ * Unlocked: "buka semua", or every prerequisite complete (the earlier papers on the main line, plus
+ * earlier papers on the same track: RLC needs A1–A4; B and C do not wait for RLC).
+ */
 export function isUnlocked(exam, paperId) {
   if (exam.unlockAll) return true;
-  const i = PAPER_IDS.indexOf(paperId);
-  return PAPER_IDS.slice(0, i).every(p => isComplete(exam, p));
+  return prerequisites(paperId).every(p => isComplete(exam, p));
 }
+/** The first prerequisite of a paper that is not complete yet, or null. */
+export const blockingPaper = (exam, paperId) => prerequisites(paperId).find(p => !isComplete(exam, p)) ?? null;
 
 /** Add paraf for items that are ok now. Returns the same object when nothing new. */
 export function latch(exam, paperId, items) {
@@ -94,7 +98,7 @@ export const clearSigned = (exam, paperId) => {
 };
 
 /**
- * "New kit": redraw every component's hidden actual value, and drop the paraf of the B and C
+ * "New kit": redraw every component's hidden actual value, and drop the paraf of the RLC, B and C
  * papers (their measured numbers belonged to the old parts). Typed answers are kept.
  */
 export function newKit(state, rnd = Math.random) {

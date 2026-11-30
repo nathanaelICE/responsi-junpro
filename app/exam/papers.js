@@ -6,6 +6,7 @@ export const SECTIONS = {
   A: 'A. Pemahaman Penggunaan Peralatan Lab [45 poin]',
   B: 'B. Perancangan Filter LPF Pasif [25 poin]',
   C: 'C. Perancangan Filter Aktif [50 poin]',
+  RLC: 'RLC. Untai RLC Seri: Resonansi, Frekuensi Cut-off dan Q [latihan]',
 };
 
 const K_HINT = n =>
@@ -58,6 +59,34 @@ export const PAPERS = [
       '(b) Membuktikan dengan Cursor beda fase antara dua isyarat di osiloskop, sama dengan beda fase antara dua isyarat di AFG!',
     ],
     fields: [],
+  },
+  {
+    // Practice paper for the announced material ("untai RLC (termasuk Fc dan Q)"), written in the
+    // sheet's style; not from last year's sheet. `track`: unlocked by A1–A4 alone, and B/C do not
+    // wait for it (state.js isUnlocked).
+    id: 'RLC', section: 'RLC', no: '1–5', poin: 30, track: 'rlc',
+    input: 'Tegangan input: sinus dari AFG CH1 (mis. 2 Vpp, offset 0 V); frekuensi diatur sesuai tugas.',
+    tugas: [
+      '1. Rangkailah untai RLC seri (R, L, dan C dari kit) dengan sumber AFG CH1! Pasang probe Channel 1 osiloskop pada vin dan probe Channel 2 pada vout (output diambil pada R, C, L, atau L+C).',
+      '2. Carilah frekuensi resonansi f0 dengan pengukuran, dan tentukan vout/vin pada f0! Biarkan AFG pada f0 saat dinilai.',
+      '3. Ukurlah frekuensi cut-off bawah fL dan frekuensi cut-off atas fH (vout turun menjadi 1/√2 dari puncaknya, −3 dB)! Hitung BW = fH − fL dan Q = f0/BW. (Output pada R atau pada L+C.)',
+      '4. Tunjukkan beda fase vout terhadap vin pada f0 (output pada R)! Atur AFG ke fL atau fH dan hitung atenuasi A = 20 log10(vout/vin) relatif terhadap puncak.',
+      '5. Hitung f0 teoretis = 1/(2π√(LC)) dari nilai nominal komponen, lalu % selisih f0 terukur terhadap f0 teoretis!',
+      'Dengan pengukuran BUKAN perhitungan! (kecuali no. 5)',
+    ],
+    note: 'Practice paper in the sheet\'s style for the announced material (untai RLC termasuk Fc dan Q), not from last year\'s sheet. Lab module values (Unit 3, Percobaan 2.1): R = 1 kΩ, L = 3.3 mH, C = 100 nF, sine 2 Vpp. Items 2 and 4 look at the AFG frequency when they tick (paraf), so leave the AFG where you measured.',
+    fields: [
+      { key: 'r_f0', label: '2. f0 terukur (Hz)', hint: 'Measured resonance frequency in Hz (f = ω/2π).' },
+      { key: 'r_g0', label: '2. vout/vin pada f0', hint: 'Amplitude ratio (Vpp out / Vpp in), not dB.' },
+      { key: 'r_fL', label: '3. fL (Hz)', hint: 'Lower −3 dB frequency, measured.' },
+      { key: 'r_fH', label: '3. fH (Hz)', hint: 'Upper −3 dB frequency, measured.' },
+      { key: 'r_bw', label: '3. BW = fH − fL (Hz)', hint: 'From your own fL and fH.' },
+      { key: 'r_Q', label: '3. Q = f0/BW', hint: 'From your own f0 and BW (no unit).' },
+      { key: 'r_ph', label: '4. Beda fase vout terhadap vin pada f0 (°)', hint: 'Degrees; negative when vout lags vin. AFG at f0.' },
+      { key: 'r_db', label: '4. Atenuasi pada fL atau fH (dB)', hint: '20 log10(vout/vin) relative to the peak, with the AFG at your fL or fH.' },
+      { key: 'r_f0t', label: '5. f0 teoretis (Hz)', hint: '1/(2π√(LC)) from the nominal L and C on the board.' },
+      { key: 'r_pct', label: '5. % selisih', hint: 'Percent: |f0 terukur − f0 teoretis| / f0 teoretis × 100.' },
+    ],
   },
   {
     id: 'B1', section: 'B', no: '1', poin: 10,
@@ -140,3 +169,11 @@ export const PAPERS = [
 
 export const PAPER_IDS = PAPERS.map(p => p.id);
 export const paperById = id => PAPERS.find(p => p.id === id);
+/**
+ * Papers that must be complete before `id` unlocks: every earlier paper on the main line (no
+ * `track`) or on the same track. So RLC needs A1–A4, and B1 needs A1–A4 but not RLC.
+ */
+export function prerequisites(id) {
+  const i = PAPERS.findIndex(p => p.id === id), track = PAPERS[i]?.track;
+  return PAPERS.slice(0, Math.max(0, i)).filter(p => !p.track || p.track === track).map(p => p.id);
+}

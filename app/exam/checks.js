@@ -42,6 +42,15 @@ export const TOL = {
   flatRatio: 1e-3,     // C2/C4: Pk-Pk out / Pk-Pk in below this = flat output
   flatEntry: 0.01,     // C2/C4: an entry below this counts as "zero" for a flat output
   kGainMax: 1.1,       // K above this cannot be a plain gain here → read as gain × ωc
+  // RLC practice paper
+  rlcF0Rel: 0.05,      // measured f0, and the AFG frequency while items 2 tick
+  rlcGainRel: 0.10,    // vout/vin at f0
+  rlcEdgeRel: 0.10,    // fL, fH
+  rlcBwQRel: 0.15,     // BW and Q vs truth
+  arithRel: 0.02,      // BW = fH − fL, Q = f0/BW from the user's own numbers
+  rlcPhaseAbs: 10,     // phase at f0 (band-pass): entry, and the true phase at the AFG frequency
+  rlcDbAbs: 1,         // attenuation at fL/fH: entry vs truth, and the AFG's distance from −3 dB
+  rlcTheoryRel: 0.02,  // f0 = 1/(2π√LC) from the nominal parts
 };
 
 const RND = () => 0.5; // acquire() only uses rnd for an untriggered Auto trace, which fails anyway
@@ -106,7 +115,7 @@ const afgItem = (bench, id, label, ch = 0, want = V1_A, phaseMsg) => {
 // ---------------------------------------------------------------- scope helpers
 
 const chName = i => `CH${i + 1}`;
-const NODE_NAME = { afg1: 'AFG CH1 / vin', vin: 'vin', afg2: 'AFG CH2', vout: 'vout', gnd: 'ground (not connected)' };
+const NODE_NAME = { afg1: 'AFG CH1 / vin', vin: 'vin', afg2: 'AFG CH2', vout: 'vout', gnd: 'ground (not connected)', vmid: 'vmid (inside the RLC)' };
 
 function probeItem(bench, id, label, ch, nodes, { scale = true } = {}) {
   const p = bench.probes[ch], s = bench.scope.ch[ch];
@@ -317,6 +326,8 @@ const TYPE_TEXT = {
   none: 'no filter (vout = vin)', rc_lpf: 'a passive RC low-pass', rc_hpf: 'a passive RC high-pass',
   active_buffer: 'an RC low-pass with a follower', active_divider: 'an RC low-pass with a divider and follower',
   active_noninv: 'an RC low-pass with a non-inverting amplifier', active_inv: 'an inverting active low-pass',
+  rlc_bpf: 'a series RLC (vout across R)', rlc_lpf: 'a series RLC (vout across C)',
+  rlc_hpf: 'a series RLC (vout across L)', rlc_bsf: 'a series RLC (vout across L+C)',
 };
 
 function voutProbeItem(bench, id, label) {
@@ -774,7 +785,220 @@ function paperC2(bench, answers) {
   ];
 }
 
-const BUILDERS = { A1: paperA1, A2: paperA2, A3: paperA3, A4: paperA4, B1: paperB1, B2: paperB2, C1: paperC1, C2: paperC2 };
+// ---------------------------------------------------------------- RLC (practice paper)
+
+const OUT_TEXT = { rlc_bpf: 'R (band-pass)', rlc_lpf: 'C (low-pass)', rlc_hpf: 'L (high-pass)', rlc_bsf: 'L+C (band-stop)' };
+/** How to find resonance on the bench, per response kind (no numbers). */
+const TUNE = {
+  bandpass: 'resonance is where vout is largest and in phase with vin',
+  lowpass: 'resonance is where vout lags vin by 90° (vout is near its peak)',
+  highpass: 'resonance is near the peak of vout, where vout leads vin by about 90°',
+  bandstop: 'resonance is the notch, where vout is smallest',
+};
+const TWO_EDGES = ['bandpass', 'bandstop'];
+
+const RESONANCE = new WeakMap();
+const resonanceOf = bench => {
+  if (!RESONANCE.has(bench)) RESONANCE.set(bench, E.truthResonance(bench));
+  return RESONANCE.get(bench);
+};
+/** Frequencies a student may fairly call f0: the series resonance, plus for low/high-pass the peak and the ±90° point. */
+function f0Candidates(tr) {
+  const c = [tr.f0];
+  if (!TWO_EDGES.includes(tr.kind)) for (const f of [tr.fPeak, tr.f90]) if (f > 0) c.push(f);
+  return c;
+}
+const posNums = (answers, key) => parseNums(answers?.[key]).filter(v => v > 0);
+const cap1 = s => s.replace(/^./, c => c.toUpperCase());
+
+function rlcSetup(bench) {
+  const t = bench.circuit.type, lbl = '1. Untai RLC seri terpasang (R, L, C dari kit)';
+  let circ;
+  if (!E.isRlc(t)) circ = item('r1.circ', lbl, false, `The circuit is ${TYPE_TEXT[t] ?? t}; choose one of the "Series RLC" circuits in the bench strip`);
+  else if (bench.circuit.load?.on) circ = item('r1.circ', lbl, false, 'The inductor load on vout is connected; turn it off (it is not part of the series RLC)');
+  else circ = item('r1.circ', lbl, true, `Series RLC, vout across ${OUT_TEXT[t]}`);
+  const c = bench.afg.ch[0], why = [];
+  if (c.wave !== 'sine') why.push(`CH1 wave is ${WAVE_NAME[c.wave] ?? c.wave}; use a sine (Wave → Sine)`);
+  if (!c.on) why.push('CH1 output is off (press the CH1 key so it lights)');
+  return [
+    circ,
+    item('r1.in', '1. Input AFG CH1: sinus', why.length === 0, why.length ? why.join('; ') : 'Sine on AFG CH1, output on'),
+    probeItem(bench, 'r1.ch1', '1. Channel 1 osiloskop pada vin', 0, AFG_NODES),
+    probeItem(bench, 'r1.ch2', '1. Channel 2 osiloskop pada vout', 1, ['vout']),
+  ];
+}
+
+/** Part 2: measured f0 and vout/vin there; both need the AFG at resonance when they tick. */
+function rlcPart2(bench, answers, tr) {
+  const fA = bench.afg.ch[0].freq, cands = f0Candidates(tr);
+  const atF0 = cands.some(f => near(fA, f, TOL.rlcF0Rel));
+  const notAt = `Leave the AFG at resonance while this is checked: ${eng(fA, 'Hz')} is not within ${TOL.rlcF0Rel * 100}% of f0 (${TUNE[tr.kind]})`;
+
+  let f0;
+  const L0 = '2. f0 terukur (AFG pada f0)', a = num(answers, 'r_f0', 'f0');
+  const pos = a.err ? [] : a.vs.filter(v => v > 0);
+  if (a.err) f0 = item('r2.f0', L0, false, a.err);
+  else if (!pos.length) f0 = item('r2.f0', L0, false, 'f0 must be positive');
+  else {
+    const hit = pos.find(v => cands.some(f => near(v, f, TOL.rlcF0Rel)));
+    if (hit === undefined) {
+      const v = closest(pos, tr.f0);
+      f0 = pos.some(x => cands.some(f => near(x / (2 * Math.PI), f, TOL.rlcF0Rel)))
+        ? item('r2.f0', L0, false, 'f0 looks like ω0 in rad/s; enter f0 in Hz (f0 = ω0/2π)')
+        : item('r2.f0', L0, false, `f0 is ${offBy(v, tr.f0)} (tolerance ${TOL.rlcF0Rel * 100}%)${readNote(a, v)}`);
+    } else f0 = atF0 ? item('r2.f0', L0, true, `Within ${TOL.rlcF0Rel * 100}% of the resonance, AFG at f0${readNote(a, hit)}`) : item('r2.f0', L0, false, notAt);
+  }
+
+  let g;
+  const L1 = '2. vout/vin pada f0', b = num(answers, 'r_g0', 'vout/vin');
+  const refs = [tr.gainAtF0, E.truthTransfer(bench, fA).mag];
+  if (tr.fPeak && !TWO_EDGES.includes(tr.kind)) refs.push(tr.peakGain);
+  if (b.err) g = item('r2.g', L1, false, b.err);
+  else {
+    const vs = b.vs.map(Math.abs);
+    let ok = refs.some(r => vs.some(v => near(v, r, TOL.rlcGainRel)));
+    let why = ok ? `Within ${TOL.rlcGainRel * 100}% of vout/vin at resonance` : null;
+    if (!ok && Math.min(...refs) < TOL.gainFloor && vs.some(v => v <= TOL.gainFloor)) { ok = true; why = 'Accepted: vout/vin at the notch is below what the scope can resolve, so ≈0 is right'; }
+    if (!ok) {
+      if (b.vs.some(v => v < 0 && refs.some(r => near(10 ** (v / 20), r, TOL.rlcGainRel)))) why = 'That looks like dB; this box wants the ratio vout/vin';
+      else {
+        const v = closest(vs.filter(x => x > 0).concat([Math.abs(b.v) || 1e-12]), refs[0]);
+        why = `vout/vin is ${offBy(v, refs[0])} (tolerance ${TOL.rlcGainRel * 100}%)${readNote(b, v)}`;
+      }
+    }
+    g = ok && !atF0 ? item('r2.g', L1, false, notAt) : item('r2.g', L1, ok, why);
+  }
+  return [f0, g];
+}
+
+/** Part 3: fL, fH (10 %), BW and Q (own arithmetic, 15 % of truth). Band-pass / band-stop only. */
+function rlcPart3(answers, tr, type) {
+  const ids = [['r3.fL', '3. fL'], ['r3.fH', '3. fH'], ['r3.bw', '3. BW = fH − fL'], ['r3.Q', '3. Q = f0/BW']];
+  if (!TWO_EDGES.includes(tr.kind)) {
+    const why = `fL and fH (−3 dB on both sides of f0) belong to vout across R (band-pass) or across L+C (band-stop); here vout is across ${OUT_TEXT[type]}. Choose the band-pass for part 3`;
+    return ids.map(([id, l]) => item(id, l, false, why));
+  }
+  const edge = ([id, l], key, name, truth) => {
+    const a = num(answers, key, name);
+    if (a.err) return item(id, l, false, a.err);
+    const pos = a.vs.filter(v => v > 0);
+    if (!pos.length) return item(id, l, false, `${name} must be positive`);
+    if (truth === null) return item(id, l, true, `Accepted without comparing: there is no ${name} in 1 mHz…1 GHz for this circuit`);
+    const hit = pos.find(v => near(v, truth, TOL.rlcEdgeRel));
+    if (hit !== undefined) return item(id, l, true, `${name} within ${TOL.rlcEdgeRel * 100}% of the true −3 dB point${readNote(a, hit)}`);
+    if (pos.some(v => near(v / (2 * Math.PI), truth, TOL.rlcEdgeRel))) return item(id, l, false, `${name} looks like rad/s; enter it in Hz`);
+    const v = closest(pos, truth);
+    return item(id, l, false, `${name} is ${offBy(v, truth)} (tolerance ${TOL.rlcEdgeRel * 100}%)${readNote(a, v)}`);
+  };
+  const out = [edge(ids[0], 'r_fL', 'fL', tr.fL), edge(ids[1], 'r_fH', 'fH', tr.fH)];
+
+  // BW from the user's own fL and fH, then against the truth
+  const [idB, lB] = ids[2], bw = num(answers, 'r_bw', 'BW');
+  const fLs = posNums(answers, 'r_fL'), fHs = posNums(answers, 'r_fH');
+  const arith = (v, w) => Math.abs(v - w) <= TOL.arithRel * Math.abs(w);
+  if (bw.err) out.push(item(idB, lB, false, bw.err));
+  else if (!fLs.length || !fHs.length) out.push(item(idB, lB, false, 'Enter fL and fH first'));
+  else {
+    const wants = fLs.flatMap(l => fHs.map(h => h - l));
+    const mine = bw.vs.find(v => wants.some(w => arith(v, w)));
+    if (mine === undefined) {
+      const w = wants[0];
+      out.push(item(idB, lB, false, bw.vs.some(v => wants.some(x => arith(v, -x))) ? 'BW = fH − fL is positive (fH is the upper frequency)'
+        : `From your fL = ${fmt(fLs[0], 4)} and fH = ${fmt(fHs[0], 4)}, fH − fL = ${fmt(w, 4)} Hz, not ${fmt(bw.v, 4)}`));
+    } else if (tr.bw === null) out.push(item(idB, lB, true, 'Consistent with your fL and fH (no true bandwidth to compare in 1 mHz…1 GHz)'));
+    else {
+      out.push(item(idB, lB, near(mine, tr.bw, TOL.rlcBwQRel), near(mine, tr.bw, TOL.rlcBwQRel)
+        ? `Consistent with your fL and fH, within ${TOL.rlcBwQRel * 100}% of the true bandwidth`
+        : `Consistent with your fL and fH, but ${offBy(mine, tr.bw)} (tolerance ${TOL.rlcBwQRel * 100}%)`));
+    }
+  }
+
+  // Q from the user's own f0 (part 2) and BW, then against the truth
+  const [idQ, lQ] = ids[3], q = num(answers, 'r_Q', 'Q');
+  const f0s = posNums(answers, 'r_f0'), bws = posNums(answers, 'r_bw');
+  if (q.err) out.push(item(idQ, lQ, false, q.err));
+  else if (!f0s.length || !bws.length) out.push(item(idQ, lQ, false, 'Enter f0 (part 2) and BW first'));
+  else {
+    const wants = f0s.flatMap(f => bws.map(b => f / b));
+    const mine = q.vs.find(v => wants.some(w => arith(v, w)));
+    if (mine === undefined) {
+      let why = `From your f0 = ${fmt(f0s[0], 4)} Hz and BW = ${fmt(bws[0], 4)} Hz, f0/BW = ${fmt(wants[0], 4)}, not ${fmt(q.v, 4)}`;
+      if (q.vs.some(v => wants.some(w => arith(v, 1 / w)))) why = 'You divided BW by f0; Q = f0/BW';
+      else if (q.vs.some(v => wants.some(w => arith(v, w * 2 * Math.PI) || arith(v, w / (2 * Math.PI))))) why = 'Q mixes rad/s and Hz; use f0 and BW both in Hz';
+      out.push(item(idQ, lQ, false, why));
+    } else if (tr.Q === null) out.push(item(idQ, lQ, true, 'Consistent with your f0 and BW (no true Q to compare)'));
+    else {
+      out.push(item(idQ, lQ, near(mine, tr.Q, TOL.rlcBwQRel), near(mine, tr.Q, TOL.rlcBwQRel)
+        ? `Consistent with your f0 and BW, within ${TOL.rlcBwQRel * 100}% of the true Q`
+        : `Consistent with your f0 and BW, but ${offBy(mine, tr.Q)} (tolerance ${TOL.rlcBwQRel * 100}%)`));
+    }
+  }
+  return out;
+}
+
+/** Part 4: phase at f0 (band-pass), attenuation at fL or fH (band-pass / band-stop). */
+function rlcPart4(bench, answers, tr, type) {
+  const fA = bench.afg.ch[0].freq, H = E.truthTransfer(bench, fA);
+  const LP = '4. Beda fase vout–vin pada f0 ≈ 0° (output pada R)';
+  let ph;
+  const a = num(answers, 'r_ph', 'the phase');
+  if (tr.kind !== 'bandpass') ph = item('r4.ph', LP, false, `This item is for vout across R (band-pass), where vout is in phase with vin at resonance; here vout is across ${OUT_TEXT[type]}`);
+  else if (a.err) ph = item('r4.ph', LP, false, a.err);
+  else if (Math.abs(H.phaseDeg) > TOL.rlcPhaseAbs) ph = item('r4.ph', LP, false, `At the AFG's ${eng(fA, 'Hz')} vout is not in phase with vin: set the AFG to resonance (part 2) and read the phase there`);
+  else {
+    const hit = a.vs.find(v => Math.abs(E.wrapDeg(v - H.phaseDeg)) <= TOL.rlcPhaseAbs && Math.abs(v) <= TOL.rlcPhaseAbs);
+    ph = hit !== undefined ? item('r4.ph', LP, true, `Within ${TOL.rlcPhaseAbs}°: vout in phase with vin at resonance`)
+      : item('r4.ph', LP, false, `${cap1(degOff(E.wrapDeg(a.v - H.phaseDeg)))} (tolerance ${TOL.rlcPhaseAbs}°)`);
+  }
+
+  const LD = '4. Atenuasi pada fL atau fH ≈ −3 dB';
+  let db;
+  const d = num(answers, 'r_db', 'the attenuation');
+  const rel = 20 * Math.log10(H.mag / tr.refGain), absDb = 20 * Math.log10(H.mag);
+  const targets = [rel, absDb];
+  if (!TWO_EDGES.includes(tr.kind)) db = item('r4.db', LD, false, `fL and fH belong to vout across R (band-pass) or L+C (band-stop); here vout is across ${OUT_TEXT[type]}`);
+  else if (d.err) db = item('r4.db', LD, false, d.err);
+  else if (!(Math.abs(rel + 10 * Math.log10(2)) <= TOL.rlcDbAbs)) db = item('r4.db', LD, false, `The AFG (${eng(fA, 'Hz')}) is not at fL or fH: set it to one of the −3 dB frequencies (part 3) while this is checked`);
+  else if (d.vs.some(v => targets.some(t => Math.abs(v - t) <= TOL.rlcDbAbs))) db = item('r4.db', LD, true, `Within ${TOL.rlcDbAbs} dB at the AFG frequency`);
+  else if (d.vs.some(v => targets.some(t => Math.abs(-v - t) <= TOL.rlcDbAbs))) db = item('r4.db', LD, true, 'Accepted as an attenuation of 3 dB; as A = 20 log10(vout/vin) it is negative');
+  else if (d.vs.some(v => v > 0 && v < 1.5 && targets.some(t => Math.abs(20 * Math.log10(v) - t) <= TOL.rlcDbAbs))) db = item('r4.db', LD, false, 'That looks like the ratio vout/vin; this box wants 20 log10(vout/vin) in dB');
+  else {
+    const e = d.v - rel;
+    db = item('r4.db', LD, false, `${Math.abs(e) < 3 ? 'Slightly' : 'Far off:'} too ${e > 0 ? 'high' : 'low'} (tolerance ±${TOL.rlcDbAbs} dB)`);
+  }
+  return [ph, db];
+}
+
+/** Part 5: theoretical f0 from the nominal L and C, and % difference from the measured f0. */
+function rlcPart5(bench, answers) {
+  const L5 = '5. f0 teoretis = 1/(2π√(LC))';
+  let th;
+  const a = num(answers, 'r_f0t', 'f0 teoretis');
+  if (!E.isRlc(bench.circuit.type)) th = item('r5.f0t', L5, false, 'Build the series RLC first: f0 is computed from the nominal L and C on the board');
+  else if (a.err) th = item('r5.f0t', L5, false, a.err);
+  else {
+    const { L, C } = bench.circuit.parts, ft = 1 / (2 * Math.PI * Math.sqrt(L.nom * C.nom));
+    const pos = a.vs.filter(v => v > 0), on = `from L = ${eng(L.nom, 'H')} and C = ${eng(C.nom, 'F')}`;
+    const hit = pos.find(v => near(v, ft, TOL.rlcTheoryRel));
+    if (hit !== undefined) th = item('r5.f0t', L5, true, `Matches 1/(2π√(LC)) ${on}`);
+    else if (pos.some(v => near(v, 2 * Math.PI * ft, TOL.rlcTheoryRel))) th = item('r5.f0t', L5, false, `That is ω0 = 1/√(LC) in rad/s; f0 = ω0/2π in Hz`);
+    else if (!pos.length) th = item('r5.f0t', L5, false, 'f0 teoretis must be positive');
+    else th = item('r5.f0t', L5, false, `${cap1(offBy(closest(pos, ft), ft))} for 1/(2π√(LC)) ${on} (tolerance ${TOL.rlcTheoryRel * 100}%)`);
+  }
+  return [th, pctItem('r5.pct', '5. % selisih f0 terukur terhadap f0 teoretis', answers, 'r_pct', '% selisih', 'r_f0t', 'r_f0', 'f0 teoretis', 'f0 terukur')];
+}
+
+function paperRLC(bench, answers) {
+  const setup = rlcSetup(bench);
+  const tr = E.isRlc(bench.circuit.type) ? resonanceOf(bench) : null;
+  const blank = ids => ids.map(([id, l]) => item(id, l, false, ''));
+  const meas = tr ? [...rlcPart2(bench, answers, tr), ...rlcPart3(answers, tr, bench.circuit.type), ...rlcPart4(bench, answers, tr, bench.circuit.type)]
+    : blank([['r2.f0', '2. f0 terukur (AFG pada f0)'], ['r2.g', '2. vout/vin pada f0'], ['r3.fL', '3. fL'], ['r3.fH', '3. fH'],
+      ['r3.bw', '3. BW = fH − fL'], ['r3.Q', '3. Q = f0/BW'], ['r4.ph', '4. Beda fase vout–vin pada f0 ≈ 0° (output pada R)'], ['r4.db', '4. Atenuasi pada fL atau fH ≈ −3 dB']]);
+  return [...setup, ...gate(setup, meas), ...rlcPart5(bench, answers)];
+}
+
+const BUILDERS = { A1: paperA1, A2: paperA2, A3: paperA3, A4: paperA4, RLC: paperRLC, B1: paperB1, B2: paperB2, C1: paperC1, C2: paperC2 };
 const ALIAS = { 'B2/B3': 'B2', B3: 'B2', 'C2–C4': 'C2', 'C2-C4': 'C2', C3: 'C2', C4: 'C2' };
 
 /** Canonical paper id ('B2/B3' → 'B2', 'C2-C4' → 'C2'), or null. */

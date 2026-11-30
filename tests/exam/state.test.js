@@ -6,8 +6,9 @@ import {
 import { E, benchA1, benchA2V, benchB1, benchC1, load, half } from './helpers.js';
 
 test('papers are the sheet\'s A1–A4, B1, B2/B3, C1, C2–C4 in order', () => {
-  assert.deepEqual(PAPER_IDS, ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2']);
-  assert.deepEqual(PAPERS.map(p => p.title ?? p.id), ['A1', 'A2', 'A3', 'A4', 'B1', 'B2/B3', 'C1', 'C2–C4']);
+  // the RLC practice paper sits right after A4 (its own track: see rlc.test.js for the gating)
+  assert.deepEqual(PAPER_IDS, ['A1', 'A2', 'A3', 'A4', 'RLC', 'B1', 'B2', 'C1', 'C2']);
+  assert.deepEqual(PAPERS.map(p => p.title ?? p.id), ['A1', 'A2', 'A3', 'A4', 'RLC', 'B1', 'B2/B3', 'C1', 'C2–C4']);
 });
 
 test('normalizeExam fills defaults from {} and drops junk', () => {
