@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { check, E, benchB1, benchInput, withParts, load, afg, id, byId, allOk, failsWith } from './helpers.js';
+import { check, E, benchB1, benchInput, withParts, load, afg, probe, id, byId, allOk, failsWith } from './helpers.js';
 
 const truth = b => ({ w: E.truthCutoff(b).w, g: Math.abs(E.truthGain(b)) });
 
@@ -67,4 +67,25 @@ test('B1 reads Indonesian digit grouping ("9.984") and decimal commas, trying bo
   assert.match(byId(items, 'a').reason, /read ".*" as/);
   // an English decimal in the same shape still works where that is the sensible reading
   assert.equal(byId(check('B1', b, { wc1: id(t.w), K1: '0.990' }), 'b').ok, true);
+});
+
+// ---- final review I2: wrong K measured too close to the cut-off gets the low-frequency hint
+test('B1 K1 measured at 1 kHz (near the cut-off) fails with "measure far below ωc"; at 50 Hz a wrong K1 gets no such hint', () => {
+  const b = benchB1(), t = truth(b);
+  const hi = check('B1', b, { wc1: id(t.w), K1: id(E.truthTransfer(b, 1000).mag) });
+  failsWith(hi, 'b', /Measure K as the low-frequency gain: set the AFG to a frequency far below ωc/);
+  assert.doesNotMatch(byId(hi, 'b').reason, /\d+ ?Hz/);
+  const lo = withParts(benchInput(50), 'rc_lpf', { R1: 10000, C: 10e-9 });
+  const r = byId(check('B1', lo, { wc1: id(truth(lo).w), K1: '0,7' }), 'b');
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.reason, /far below ωc/);
+});
+
+// ---- final review m3: probe switch vs attenuation setting on the channels used
+test('B1 set-up fails when the vout probe is on x10 with the setting at 1X, and names the channel', () => {
+  const b = probe(benchB1(), 1, { sw: 10 });
+  failsWith(check('B1', b, {}), 'probe', /CH2 probe \(on vout\) is switched to x10 but its Probe attenuation setting is 1X.*CH2 → Probe → Attenuation to 10X/);
+  const v = probe(benchB1(), 0, { sw: 10 });
+  failsWith(check('B1', v, {}), 'probe', /CH1 probe \(on vin\) is switched to x10/);
+  assert.equal(byId(check('B1', E.setAtten(probe(benchB1(), 1, { sw: 10 }), 1, 10), {}), 'probe').ok, true);
 });

@@ -11,10 +11,10 @@ test('papers are the sheet\'s A1–A4, B1, B2/B3, C1, C2–C4 in order', () => {
 });
 
 test('normalizeExam fills defaults from {} and drops junk', () => {
-  assert.deepEqual(normalizeExam({}), { paper: 'A1', answers: {}, signed: {}, unlockAll: false });
+  assert.deepEqual(normalizeExam({}), { paper: 'A1', answers: {}, signed: {}, unlockAll: false, kinds: {} });
   assert.deepEqual(normalizeExam(undefined), normalizeExam({}));
   const n = normalizeExam({ paper: 'B2/B3', answers: { wc1: '1', bad: 3 }, signed: { A1: { a: true, b: 1 }, Z9: { a: true } }, unlockAll: 'yes' });
-  assert.deepEqual(n, { paper: 'B2', answers: { wc1: '1' }, signed: { A1: { a: true } }, unlockAll: false });
+  assert.deepEqual(n, { paper: 'B2', answers: { wc1: '1' }, signed: { A1: { a: true } }, unlockAll: false, kinds: {} });
   assert.deepEqual(JSON.parse(JSON.stringify(n)), n);
 });
 
@@ -56,4 +56,16 @@ test('new kit redraws the hidden part values through the engine and clears B/C p
   for (const k of Object.keys(s0.bench.circuit.parts)) assert.equal(s1.bench.circuit.parts[k].nom, s0.bench.circuit.parts[k].nom);
   assert.deepEqual(s1.exam.signed, { A1: { a: true } });
   assert.deepEqual(newKit({ bench: benchB1(), exam: {} }, rnd).exam.paper, 'A1');
+});
+
+// ---- final review I3: the drawer records which definition each K item matched
+test('recordKinds stores { text, kind } for ticked K items, and normalizeExam keeps valid records', async () => {
+  const { recordKinds, checkAnswers } = await import('../../app/exam/index.js');
+  let ex = normalizeExam({ answers: { K1: '9884' } });
+  const items = [{ id: 'b', ok: true, kKey: 'K1', kind: 'product' }, { id: 'a', ok: true }];
+  ex = recordKinds(ex, items);
+  assert.deepEqual(ex.kinds, { K1: { text: '9884', kind: 'product' } });
+  assert.equal(recordKinds(ex, items), ex);
+  assert.deepEqual(checkAnswers(ex)._kinds, ex.kinds);
+  assert.deepEqual(normalizeExam({ kinds: { K1: { text: '1', kind: 'gain' }, K9: { text: '1', kind: 'gain' }, K2: { text: 1, kind: 'gain' } } }).kinds, { K1: { text: '1', kind: 'gain' } });
 });

@@ -5,6 +5,7 @@
 //   answers: { wc1: '…', … },  // typed text per field key (one flat object for all papers)
 //   signed: { A1: { a: true } },// paraf: items that have ticked at least once (kept like an assistant's signature)
 //   unlockAll: false,          // "buka semua": ignore the gating
+//   kinds: { K1: { text: '9884', kind: 'product' } }, // K definition each K item matched
 // }
 
 import * as E from '../engine/index.js';
@@ -24,10 +25,35 @@ export function normalizeExam(exam) {
       if (PAPER_IDS.includes(p) && isObj(items)) signed[p] = Object.fromEntries(Object.keys(items).filter(k => items[k] === true).map(k => [k, true]));
     }
   }
+  const kinds = {};
+  if (isObj(e.kinds)) {
+    for (const [k, r] of Object.entries(e.kinds)) {
+      if (/^K[1-4]$/.test(k) && isObj(r) && typeof r.text === 'string' && ['gain', 'product', 'either'].includes(r.kind)) kinds[k] = { text: r.text, kind: r.kind };
+    }
+  }
   return {
     paper: PAPER_IDS.includes(paperIdOf(e.paper)) ? paperIdOf(e.paper) : PAPER_IDS[0],
-    answers, signed, unlockAll: e.unlockAll === true,
+    answers, signed, unlockAll: e.unlockAll === true, kinds,
   };
+}
+
+/** The answers as check() wants them: typed text plus the recorded K definitions (`_kinds`). */
+export const checkAnswers = exam => ({ ...exam.answers, _kinds: exam.kinds });
+
+/**
+ * Record which K definition each ticked K item matched ({ K1: { text, kind } }), so later papers
+ * compare definitions by what was matched rather than by size. Same object when nothing changes.
+ */
+export function recordKinds(exam, items) {
+  let kinds = exam.kinds;
+  for (const it of items) {
+    if (!it.ok || !it.kKey || !it.kind) continue;
+    const text = exam.answers[it.kKey] ?? '';
+    const r = kinds[it.kKey];
+    if (r && r.text === text && r.kind === it.kind) continue;
+    kinds = { ...kinds, [it.kKey]: { text, kind: it.kind } };
+  }
+  return kinds === exam.kinds ? exam : { ...exam, kinds };
 }
 
 /** Item ids of a paper (the list's shape does not depend on the bench, so a default bench is enough). */

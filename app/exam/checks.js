@@ -33,8 +33,10 @@ export const TOL = {
   c4DegAbs: 10,        // phase at 10 ωc4
   slightRel: 0.25,     // reasons: "slightly" below this relative error, else "far off"
   slightDeg: 25,       // same for phase errors, degrees
-  periodsMin: 1,       // A2 (a): periods on screen
-  periodsMax: 5,
+  periodsMin: 0.8,     // A2 (a): periods on screen (Autoset lands on 5 at 1 kHz)
+  periodsMax: 6,
+  gainFloor: 0.01,     // a true gain below this is below what a scope can read: ≈0 is right
+  lowFreqRel: 0.05,    // |vo/vi| at the AFG frequency within 5 % of the low-f gain = "low enough"
   screenDiv: 4,        // A2 (a): trace must stay within ±4 div
   halfPeriodDeg: 10,   // A4 (b): cursor spacing vs T/2, in degrees of one period
   flatRatio: 1e-3,     // C2/C4: Pk-Pk out / Pk-Pk in below this = flat output
@@ -183,62 +185,90 @@ const K_WC = { K1: 'wc1', K2: 'wc2', K3: 'wc3', K4: 'wc4' };
 const KIND_TEXT = { gain: 'the plain gain vo/vi', product: 'gain × ωc (the K of K/(s + ωc))' };
 
 /**
- * Which definition an entered K uses, from its size: every circuit here has a plain gain ≤ 1, so a
- * K above TOL.kGainMax is gain × ωc. (A gain × ωc below 1.1 would need ωc < 1.1/gain rad/s.)
+ * Size rule, used only when a K's own item has not recorded what it matched: every circuit here
+ * has a plain gain ≤ 1, so a K above TOL.kGainMax is gain × ωc. 0 / "≈0" fits either definition.
  */
 export function kKind(text) {
   const v = parseNum(text);
-  if (v === null || v === 0) return null;
+  if (v === null) return null;
+  if (v === 0) return 'either';
   return Math.abs(v) > TOL.kGainMax ? 'product' : 'gain';
 }
 
+/**
+ * The definition a K uses: `override` (the K item checked in this same paper), else what that K's
+ * own item matched when it ticked (answers._kinds[key] = { text, kind }, recorded by the drawer and
+ * valid while the text is unchanged), else the size rule. 'either' (≈0) is compatible with both.
+ */
+export function kindOf(answers, key, override = {}) {
+  if (override[key]) return override[key];
+  const rec = answers?._kinds?.[key];
+  if (rec && rec.text === answers?.[key]) return rec.kind;
+  return kKind(answers?.[key]);
+}
+const concrete = k => k === 'gain' || k === 'product';
+
 /** Reason when `key` (of `kind`) and the other entered Ks use different definitions, else null. */
 function kMix(answers, key, kind) {
-  const others = Object.keys(K_WC).filter(k => k !== key && kKind(answers?.[k]) && kKind(answers[k]) !== kind);
+  if (!concrete(kind)) return null;
+  const others = Object.keys(K_WC).filter(k => k !== key && concrete(kindOf(answers, k)) && kindOf(answers, k) !== kind);
   if (!others.length) return null;
-  const otherKind = kKind(answers[others[0]]);
+  const otherKind = kindOf(answers, others[0]);
   return `${key} is entered as ${KIND_TEXT[kind]} but ${others.join(', ')} ${others.length > 1 ? 'are' : 'is'} ${KIND_TEXT[otherKind]}; use one definition for every K (K1–K4)`;
 }
+
+const LOW_HINT = '. Measure K as the low-frequency gain: set the AFG to a frequency far below ωc (K is vo/vi as ω → 0)';
 
 /**
  * K against a reference plain gain `ref` (|vo/vi| at low frequency). The gain × ωc reading is checked
  * through the gain it implies with the user's own ωc, and against ref × truthW when a true cutoff exists.
+ * When ref is below TOL.gainFloor (a trace no scope can read), any answer at or below the floor is
+ * right, including 0 / "≈0". `lowHint` is appended to failures when the AFG is not far below ωc.
+ * Matched items carry { kKey, kind } so the drawer can record which definition this K used.
  */
-function kItem(id, label, answers, key, name, ref, truthW) {
+function kItem(id, label, answers, key, name, ref, truthW, lowHint = '') {
   const a = num(answers, key, name);
   if (a.err) return item(id, label, false, a.err);
-  const Ks = a.vs.map(Math.abs).filter(v => v > 0);
-  if (!Ks.length) return item(id, label, false, `${name} must not be zero`);
+  const abs = a.vs.map(Math.abs);
   const sign = a.v < 0 ? ' (sign ignored)' : '';
   const wcs = parseNums(answers?.[K_WC[key]]).filter(v => v > 0);
-  let kind = null, hit = null;
-  for (const K of Ks) {
-    if (near(K, ref, TOL.measRel)) { kind = 'gain'; hit = K; break; }
-    if (wcs.some(w => near(K / w, ref, TOL.measRel)) || (truthW > 0 && near(K, ref * truthW, TOL.measRel))) { kind = 'product'; hit = K; break; }
-  }
-  if (kind) {
+  const done = (kind, reason) => {
     const mix = kMix(answers, key, kind);
-    if (mix) return item(id, label, false, mix);
-    return item(id, label, true, `${name} matched as ${KIND_TEXT[kind]}, within ${TOL.measRel * 100}%${sign}${readNote(a, hit)}`);
+    return mix ? item(id, label, false, mix) : { ...item(id, label, true, reason), kKey: key, kind };
+  };
+  if (ref < TOL.gainFloor) {
+    // A K at or below the floor is ≈0 in either definition. Above it, it can only be gain × ωc with
+    // a tiny gain; read it that way unless the other Ks already use the plain gain.
+    const others = Object.keys(K_WC).filter(k => k !== key).map(k => kindOf(answers, k)).filter(concrete);
+    const allowProduct = !others.includes('gain');
+    let kind = null;
+    for (const v of abs) {
+      if (v <= TOL.gainFloor) { kind = 'either'; break; }
+      if (allowProduct && wcs.some(w => v / w <= TOL.gainFloor)) { kind = 'product'; break; }
+    }
+    if (kind) return done(kind, `Accepted: the true low-frequency gain is below what the scope can resolve, so ≈0 is right${kind === 'product' ? ' (as gain × ωc)' : ''}`);
+    if (!allowProduct && abs.some(v => wcs.some(w => v / w <= TOL.gainFloor))) {
+      const plain = Object.keys(K_WC).filter(k => k !== key && kindOf(answers, k) === 'gain');
+      return item(id, label, false, `far off (too high) as the plain gain: vo/vi at low frequency is below what the scope can resolve (≈0). If you meant gain × ωc, ${plain.join(', ')} must use that definition too (one definition for every K)${lowHint}`);
+    }
+    return item(id, label, false, `far off (too high): vo/vi at low frequency is below what the scope can resolve (≈0)${lowHint}`);
+  }
+  const Ks = abs.filter(v => v > 0);
+  if (!Ks.length) return item(id, label, false, `${name} is far off (too low)${lowHint}`);
+  for (const K of Ks) {
+    if (near(K, ref, TOL.measRel)) return done('gain', `${name} matched as ${KIND_TEXT.gain}, within ${TOL.measRel * 100}%${sign}${readNote(a, K)}`);
+    if (wcs.some(w => near(K / w, ref, TOL.measRel)) || (truthW > 0 && near(K, ref * truthW, TOL.measRel))) {
+      return done('product', `${name} matched as ${KIND_TEXT.product}, within ${TOL.measRel * 100}%${sign}${readNote(a, K)}`);
+    }
   }
   const K = Ks[0];
   if (K > TOL.kGainMax) {
     if (!wcs.length && !(truthW > 0)) return item(id, label, false, `${name} looks like gain × ωc; enter ${K_WC[key].replace('wc', 'ωc')} too so the gain it implies can be checked`);
     const implied = wcs.length ? closest(wcs.map(w => K / w), ref) : K / truthW;
-    return item(id, label, false, `${name} read as gain × ωc: ${offBy(implied, ref)} (tolerance ${TOL.measRel * 100}%)${readNote(a, K)}`);
+    return item(id, label, false, `${name} read as gain × ωc: ${offBy(implied, ref)} (tolerance ${TOL.measRel * 100}%)${readNote(a, K)}${lowHint}`);
   }
   const v = closest(Ks, ref);
-  return item(id, label, false, `${name} read as the plain gain vo/vi: ${offBy(v, ref)} (tolerance ${TOL.measRel * 100}%)${readNote(a, v)}`);
-}
-
-/** K when the output is flat (op-amp pinned by its current limit): accept ≈ 0 under either definition. */
-function flatKItem(id, label, answers, key, name) {
-  const a = num(answers, key, name);
-  if (a.err) return item(id, label, false, a.err);
-  const wcs = parseNums(answers?.[K_WC[key]]).filter(v => v > 0);
-  const zero = a.vs.some(K => Math.abs(K) < TOL.flatEntry || wcs.some(w => Math.abs(K) / w < TOL.flatEntry));
-  return item(id, label, zero, zero ? 'Accepted: the output is flat (the LM741 is current-limited by the load), so the low-frequency gain is about 0'
-    : 'far off (too high): the output is flat because the LM741 is current-limited by the load, so vo/vi at low frequency is about 0');
+  return item(id, label, false, `${name} read as the plain gain vo/vi: ${offBy(v, ref)} (tolerance ${TOL.measRel * 100}%)${readNote(a, v)}${lowHint}`);
 }
 
 /** ωc when no first-order cutoff exists: accept any positive entry and say why. */
@@ -253,14 +283,14 @@ function lenientItem(id, label, answers, key, name, why) {
  * %Δ = |new − old| / old × 100 from the user's own numbers. Every reading of ambiguous entries is
  * tried. For %ΔK, both Ks must use the same definition.
  */
-function pctItem(id, label, answers, key, name, oldKey, newKey, oldName, newName) {
+function pctItem(id, label, answers, key, name, oldKey, newKey, oldName, newName, override = {}) {
   const a = num(answers, key, name);
   const os = parseNums(answers?.[oldKey]), ns = parseNums(answers?.[newKey]);
   if (!os.length || !ns.length) return item(id, label, false, `Enter ${oldName} and ${newName} first`);
   if (os.every(o => o === 0)) return item(id, label, false, `${oldName} is zero, so ${name} is undefined`);
   if (oldKey in K_WC) {
-    const ko = kKind(answers[oldKey]), kn = kKind(answers[newKey]);
-    if (ko && kn && ko !== kn) return item(id, label, false, `${oldName} is ${KIND_TEXT[ko]} but ${newName} is ${KIND_TEXT[kn]}; use the same definition for both`);
+    const ko = kindOf(answers, oldKey, override), kn = kindOf(answers, newKey, override);
+    if (concrete(ko) && concrete(kn) && ko !== kn) return item(id, label, false, `${oldName} is ${KIND_TEXT[ko]} but ${newName} is ${KIND_TEXT[kn]}; use the same definition for both`);
   }
   if (a.err) return item(id, label, false, a.err);
   const pairs = os.filter(o => o !== 0).flatMap(o => ns.map(n => ({ o, n, want: (Math.abs(n - o) / Math.abs(o)) * 100 })));
@@ -291,7 +321,15 @@ const TYPE_TEXT = {
 
 function voutProbeItem(bench, id, label) {
   const i = bench.probes.findIndex((p, k) => p.node === 'vout' && bench.scope.ch[k].on);
-  if (i >= 0) return item(id, label, true, `${chName(i)} probe on vout`);
+  if (i >= 0) {
+    // Every channel in use (vin and vout) must show true volts: probe switch = attenuation setting.
+    const bad = bench.probes.findIndex((p, k) => bench.scope.ch[k].on && ['vin', 'afg1', 'vout'].includes(p.node) && p.sw !== bench.scope.ch[k].atten);
+    if (bad >= 0) {
+      const p = bench.probes[bad], at = bench.scope.ch[bad].atten;
+      return item(id, label, false, `${chName(bad)} probe (on ${NODE_NAME[p.node]}) is switched to x${p.sw} but its Probe attenuation setting is ${at}X, so ${chName(bad)} does not read true volts and vo/vi comes out wrong; set ${chName(bad)} → Probe → Attenuation to ${p.sw}X (or the switch to x${at})`);
+    }
+    return item(id, label, true, `${chName(i)} probe on vout`);
+  }
   const off = bench.probes.findIndex(p => p.node === 'vout');
   return item(id, label, false, off >= 0 ? `${chName(off)} probe is on vout but the channel is off` : 'No scope probe is on vout, so the output cannot be measured');
 }
@@ -349,8 +387,8 @@ function displayProblem(bench, acq, ch) {
   const f = bench.afg.ch[0].freq, tdiv = bench.scope.tdiv;
   const periods = E.DIV_X * tdiv * f;
   const tdivText = eng(tdiv, 's/div');
-  if (periods < TOL.periodsMin) return `Less than one period on screen at ${tdivText}; turn TIME/DIV (SCALE) up so ${TOL.periodsMin}–${TOL.periodsMax} periods show`;
-  if (periods > TOL.periodsMax) return `About ${Math.round(periods)} periods crowd the screen at ${tdivText}; turn TIME/DIV (SCALE) down so ${TOL.periodsMin}–${TOL.periodsMax} periods show`;
+  if (periods < TOL.periodsMin) return `Less than a whole period on screen at ${tdivText}; turn TIME/DIV (SCALE) up to show more of the wave (about 1–5 periods)`;
+  if (periods > TOL.periodsMax) return `${periods > 20 ? `About ${Math.round(periods)}` : 'More than ' + TOL.periodsMax} periods crowd the screen at ${tdivText}; turn TIME/DIV (SCALE) down to show fewer (about 1–5 periods)`;
   const tr = acq.traces?.[ch];
   if (!tr) return `No ${chName(ch)} trace on screen`;
   let hi = -Infinity, lo = Infinity;
@@ -384,7 +422,7 @@ function paperA2(bench) {
     if (!ready) return `Set-up first: ${firstBad.reason}`;
     if (!cur) return 'Cursors are off: press Cursor, then the V Cursor soft key (two horizontal voltage lines)';
     if (cur.mode !== 'v') return 'These are H Cursors (vertical time lines); press the V Cursor soft key (horizontal voltage lines) to read voltages';
-    if (c.src !== 0) return 'The cursor source is CH2; read CH1';
+    if (c.src !== 0) return 'The cursor source is CH2; read CH1 (press the CH1 key, or Cursor menu → Source)';
     return null;
   };
   let bmax, bmin, bpp;
@@ -421,6 +459,8 @@ function paperA2(bench) {
 
 function paperA3(bench) {
   const p = bench.probes[0], s = bench.scope.ch[0];
+  const { acq, steady } = acquisition(bench);
+  const unsteady = steady ? null : `not steady: ${STATUS_WHY[acq.status] ?? acq.status}`;
   const base = [
     afgItem(bench, 'afg', 'AFG CH1 menghasilkan v1(t)'),
     probeItem(bench, 'probe', 'v1(t) pada osiloskop Channel 1', 0, AFG_NODES, { scale: false }),
@@ -432,14 +472,16 @@ function paperA3(bench) {
   if (s.atten !== 1) sa.push(`attenuation setting is ${s.atten}X; leave it at 1X`);
   if (!vdivIs(bench, 0, 2)) sa.push(`CH1 is at ${vdivText(s.vdiv)}; the sheet asks for 2 V/div`);
   if (s.coupling !== 'ac') sa.push('coupling is not AC');
+  if (unsteady) sa.push(unsteady);
   const sb = [];
   if (p.sw !== 10) sb.push(`probe switch is x${p.sw}; "attenuasi 10 kali" is the x10 position`);
   if (s.atten !== 1) sb.push(`attenuation setting is ${s.atten}X, which scales the x10 probe back up; at 200 mV/div the sheet expects the 1X setting so the screen shows the attenuated (one tenth) signal`);
   if (!vdivIs(bench, 0, 0.2)) sb.push(`CH1 is at ${vdivText(s.vdiv)}; the sheet asks for 200 mV/div`);
   if (s.coupling !== 'ac') sb.push('coupling is not AC');
+  if (unsteady) sb.push(unsteady);
   const pre = base.slice(0, 2).find(x => !x.ok);
-  probs.push(item('a', '(a) Tanpa attenuasi, 2 V/kotak', !pre && sa.length === 0, pre ? `Set-up first: ${pre.reason}` : sa.length ? sa.join('; ') : 'AC, x1, 1X, 2 V/div'));
-  probs.push(item('b', '(b) Attenuasi 10 kali, 200 mV/kotak', !pre && sb.length === 0, pre ? `Set-up first: ${pre.reason}` : sb.length ? sb.join('; ') : 'AC, probe x10, 1X setting, 200 mV/div'));
+  probs.push(item('a', '(a) Tanpa attenuasi, 2 V/kotak', !pre && sa.length === 0, pre ? `Set-up first: ${pre.reason}` : sa.length ? sa.join('; ') : "AC, x1, 1X, 2 V/div, steady (Trig'd)"));
+  probs.push(item('b', '(b) Attenuasi 10 kali, 200 mV/kotak', !pre && sb.length === 0, pre ? `Set-up first: ${pre.reason}` : sb.length ? sb.join('; ') : "AC, probe x10, 1X setting, 200 mV/div, steady (Trig'd)"));
   return [...base, ...probs];
 }
 
@@ -527,20 +569,29 @@ function measuredPair(bench, answers, ids, keys, names, lenient) {
   const cut = E.truthCutoff(bench);
   const gLin = cut?.gain0 ?? Math.abs(E.truthGain(bench));
   const why = lenient ? illDefined(bench, cut) : (cut?.w > 0 ? null : 'there is no first-order −3 dB point for this circuit');
+  const f = bench.afg.ch[0].freq;
+  // Is the AFG far enough below the cut-off that |vo/vi| there is the low-frequency gain?
+  const hintFor = (ref, atF) => (atF !== null && atF !== undefined && near(atF, ref, TOL.lowFreqRel) ? '' : LOW_HINT);
   if (!why) {
     return [
       wcItem(ids[0], ids[2], answers, keys[0], names[0], cut.w),
-      kItem(ids[1], ids[3], answers, keys[1], names[1], gLin, cut.w),
+      kItem(ids[1], ids[3], answers, keys[1], names[1], gLin, cut.w, hintFor(gLin, E.truthTransfer(bench, f).mag)),
     ];
   }
   const wc = lenientItem(ids[0], ids[2], answers, keys[0], names[0], why);
   const limited = E.isActive(bench.circuit.type) && (cut?.currentLimited || flagsAt(bench).currentLimited);
-  if (!limited) return [wc, kItem(ids[1], ids[3], answers, keys[1], names[1], gLin, null)];
+  if (!limited) return [wc, kItem(ids[1], ids[3], answers, keys[1], names[1], gLin, null, hintFor(gLin, E.truthTransfer(bench, f).mag))];
   const L = typeof E.truthLargeSignal === 'function' ? E.truthLargeSignal(bench, 10) : null;
   if (!L) return [wc, lenientItem(ids[1], ids[3], answers, keys[1], names[1], why)];
-  if (!(L.ppRatio >= TOL.flatRatio)) return [wc, flatKItem(ids[1], ids[3], answers, keys[1], names[1])];
-  return [wc, kItem(ids[1], ids[3], answers, keys[1], names[1], L.ppRatio, null)];
+  const ref = L.ppRatio >= TOL.flatRatio ? L.ppRatio : 0;
+  return [wc, kItem(ids[1], ids[3], answers, keys[1], names[1], ref, null, hintFor(ref, E.truthLargeSignal(bench, f)?.ppRatio))];
 }
+
+/** The definition matched by this paper's own K item, for the %ΔK check in the same paper. */
+const ownKind = (items, id) => {
+  const it = items.find(x => x.id === id);
+  return it?.ok && it.kind ? { [it.kKey]: it.kind } : {};
+};
 
 function paperB1(bench, answers) {
   const setup = [inputItem(bench), passiveItem(bench), loadItem(bench, 'noload', 'Tanpa beban', false), voutProbeItem(bench, 'probe', 'Probe osiloskop pada vout')];
@@ -560,7 +611,7 @@ function paperB2(bench, answers) {
     : [item('2a', '2(a) Frekuensi cut-off ωc2', false, ''), item('2b', '2(b) gain K2', false, '')];
   return [
     ...setup, ...gate(setup, meas),
-    pctItem('3a', '3(a) %ΔK', answers, 'dK_B', '%ΔK', 'K1', 'K2', 'K1', 'K2'),
+    pctItem('3a', '3(a) %ΔK', answers, 'dK_B', '%ΔK', 'K1', 'K2', 'K1', 'K2', ownKind(gate(setup, meas), '2b')),
     textItem('3b', '3(b) Faktor yang berpengaruh (K)', answers, 'fK_B', FACT_B),
     pctItem('3c', '3(c) %Δω', answers, 'dW_B', '%Δω', 'wc1', 'wc2', 'ωc1', 'ωc2'),
     textItem('3d', '3(d) Faktor yang berpengaruh (ω)', answers, 'fW_B', FACT_B),
@@ -679,6 +730,9 @@ function c4Items(bench, answers) {
   } else if (g.err) out.push(item('4g', '4. vout/vin', false, g.err));
   else if (lenient || !mags.length) out.push(item('4g', '4. vout/vin', true, 'Accepted without comparing: the op-amp output is clipped or current-limited here, so a linear ratio is not well defined'));
   else if (mags.some(m => g.vs.some(v => near(Math.abs(v), m, TOL.c4MagRel)))) out.push(item('4g', '4. vout/vin', true, `Within ${TOL.c4MagRel * 100}% ${where}`));
+  else if (Math.max(...mags) < TOL.gainFloor && g.vs.some(v => Math.abs(v) <= TOL.gainFloor)) {
+    out.push(item('4g', '4. vout/vin', true, 'Accepted: vout/vin here is below what the scope can resolve, so ≈0 is right'));
+  }
   else if (mags.some(m => g.vs.some(v => v < 0 && near(10 ** (v / 20), m, TOL.c4MagRel)))) out.push(item('4g', '4. vout/vin', false, 'That looks like dB; the sheet asks for the ratio vout/vin'));
   else {
     const v = closest(g.vs.map(Math.abs).filter(x => x > 0).concat([Math.abs(g.v)]), mags[0]);
@@ -712,7 +766,7 @@ function paperC2(bench, answers) {
   const c4setup = [inputItem(bench), activeItem(bench), voutProbeItem(bench, 'probe', '')];
   return [
     ...setup, ...gate(setup, meas),
-    pctItem('3a', '3(a) %ΔK', answers, 'dK_C', '%ΔK', 'K3', 'K4', 'K3', 'K4'),
+    pctItem('3a', '3(a) %ΔK', answers, 'dK_C', '%ΔK', 'K3', 'K4', 'K3', 'K4', ownKind(gate(setup, meas), '2b')),
     textItem('3b', '3(b) Faktor yang berpengaruh (K)', answers, 'fK_C', FACT_C),
     pctItem('3c', '3(c) %Δω', answers, 'dW_C', '%Δω', 'wc3', 'wc4', 'ωc3', 'ωc4'),
     textItem('3d', '3(d) Faktor yang berpengaruh (ω)', answers, 'fW_C', FACT_C),

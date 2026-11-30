@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { check, E, benchA2, benchA2V, benchA2H, coupling, vdivTo, tdivTo, cursorTo, cursorMode, patchCh, allOk, byId, failsWith } from './helpers.js';
+import { check, E, benchA2, benchA2V, benchA2H, coupling, vdivTo, tdivTo, cursorTo, cursorMode, patchCh, afg, allOk, byId, failsWith } from './helpers.js';
 
 test('A2 passes: V cursors on max/min, then H cursors one period apart (each paraf earned in its own state)', () => {
   const v = check('A2', benchA2V(), {}), h = check('A2', benchA2H(), {});
@@ -38,7 +38,7 @@ test('A2 fails with CH1 off', () => {
 
 // ---- review fixes: I1 (sensible display), M7 (soft-key names), cursor source
 test('A2 (a) fails when less than one period or far more than five are on screen', () => {
-  failsWith(check('A2', tdivTo(benchA2V(), 10e-6), {}), 'a', /Less than one period on screen at 10 µs\/div/);
+  failsWith(check('A2', tdivTo(benchA2V(), 10e-6), {}), 'a', /Less than a whole period on screen at 10 µs\/div/);
   failsWith(check('A2', tdivTo(benchA2V(), 50e-3), {}), 'a', /periods crowd the screen at 50 ms\/div/);
 });
 
@@ -55,5 +55,16 @@ test('A2 cursor reasons name the H Cursor / V Cursor soft keys; cursor source CH
   failsWith(check('A2', benchA2V(), {}), 'c', /These are V Cursors \(horizontal voltage lines\); the period needs the H Cursor soft key/);
   const b = benchA2V();
   const src2 = { ...b, scope: { ...b.scope, cursor: { ...b.scope.cursor, src: 1 } } };
-  failsWith(check('A2', src2, {}), 'b.max', /cursor source is CH2/);
+  failsWith(check('A2', src2, {}), 'b.max', /cursor source is CH2; read CH1 \(press the CH1 key, or Cursor menu → Source\)/);
+});
+
+// ---- final review m2: Autoset's own result passes A2 (a)
+test('A2 (a) passes on Autoset\'s result (5 periods at 1 kHz, also at 1000.5 Hz) after setting 2 V/div', () => {
+  for (const f of [1000, 1000.5]) {
+    const r = E.autoset(afg(benchA2(), 0, { freq: f }));
+    assert.ok(r.ok);
+    const b = E.settle(vdivTo(r.bench, 0, 2));
+    assert.equal(byId(check('A2', b, {}), 'a').ok, true, `f = ${f}`);
+  }
+  failsWith(check('A2', tdivTo(benchA2V(), 1e-3), {}), 'a', /^More than 6 periods crowd the screen at 1 ms\/div; turn TIME\/DIV \(SCALE\) down/);
 });

@@ -4,7 +4,7 @@
 import { PAPERS, SECTIONS, paperById } from './papers.js';
 import { check } from './checks.js';
 import { parseNums, parseList } from './parse.js';
-import { normalizeExam, latch, setAnswer, setPaper, setUnlockAll, clearSigned, newKit, isUnlocked, isComplete } from './state.js';
+import { normalizeExam, latch, setAnswer, setPaper, setUnlockAll, clearSigned, newKit, isUnlocked, isComplete, checkAnswers, recordKinds } from './state.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -157,14 +157,14 @@ export function mountChecklist(el, store) {
     }
     if (!unlocked || !list) return;
     if (!st.bench) { list.replaceChildren(h('li', { class: 'xl-item xl-bad', text: 'No bench state yet.' })); return; }
-    const items = check(p.id, st.bench, exam.answers);
-    const latched = latch(exam, p.id, items);
+    const items = check(p.id, st.bench, checkAnswers(exam));
+    const latched = recordKinds(latch(exam, p.id, items), items);
     renderItems(items, latched.signed[p.id] ?? {});
     const done = isComplete(latched, p.id);
     status.textContent = done ? `Selesai: semua paraf ${paperTitle(p)} sudah didapat.` : `${items.filter(i => i.ok).length}/${items.length} item OK sekarang.`;
     status.classList.toggle('xl-complete', done);
     if (nextBtn) nextBtn.hidden = !done;
-    if (latched !== exam) updateExam(x => latch(x, p.id, items));
+    if (latched !== exam) updateExam(x => recordKinds(latch(x, p.id, items), items));
   }
 
   let pending = false;

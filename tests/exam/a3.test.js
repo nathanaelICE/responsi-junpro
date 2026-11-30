@@ -27,3 +27,12 @@ test('A3 (b) fails when the 10X setting undoes the x10 probe', () => {
 test('A3 (b) fails at 200 mV/div with the probe still on x1', () => {
   failsWith(check('A3', vdivTo(a(), 0, 0.2), {}), 'b', /probe switch is x1; "attenuasi 10 kali" is the x10 position/);
 });
+
+// ---- final review m1: A3 needs a steady (triggered) trace
+test('A3 (b) fails while the trace free-runs after Autoset left the trigger level at 1.5 V', () => {
+  const r = E.autoset(benchA2());
+  const x = E.settle(coupling(vdivTo(probe(r.bench, 0, { sw: 10 }), 0, 0.2), 0, 'ac'));
+  failsWith(check('A3', x, {}), 'b', /not steady: the trace is free-running \(status Auto.*50% key/);
+  const fixed = E.settle(E.trigger50(x));
+  assert.equal(byId(check('A3', fixed, {}), 'b').ok, true, byId(check('A3', fixed, {}), 'b').reason);
+});

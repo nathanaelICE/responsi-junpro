@@ -11,6 +11,7 @@ function clean(text) {
   let s = String(text).trim().replace(/−/g, '-').replace(/\s+/g, '');
   if (!s) return null;
   if (s.startsWith('±')) s = s.slice(1);
+  s = s.replace(/^[≈~]/, ''); // "≈0" / "~0" = about zero
   for (let i = 0; i < 3; i++) s = s.replace(UNIT_TAIL, '');
   return s || null;
 }

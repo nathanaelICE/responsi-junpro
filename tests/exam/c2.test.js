@@ -84,3 +84,15 @@ test('C4 with a flat output (4.7 k / 10 k divider into 10 mH / 25 Ω): vo/vi ≈
   assert.match(byId(items, '4p').reason, /phase is undefined/);
   failsWith(check('C4', b, { ...ans, g10: '0,3' }), '4g', /far off \(too high\): the output is flat/);
 });
+
+// ---- final review I1: a vo/vi below what a scope can read accepts ≈0
+test('C4 accepts ≈0 when the true vo/vi is below the scope floor (0.01), but not a readable wrong value', () => {
+  let b = load(benchC1(), 10e-3, 1000);
+  const c = E.truthCutoff(b);
+  b = afg(b, 0, { freq: 300 * c.f });                       // far above the cut-off: |H| < 0.01
+  assert.ok(E.truthTransfer(b, 300 * c.f).mag < 0.01);
+  const ans = { wc4: id(c.w * 30), ph10: '-90' };
+  for (const g10 of ['0', '≈0', '0,005']) assert.equal(byId(check('C4', b, { ...ans, g10 }), '4g').ok, true, g10);
+  failsWith(check('C4', b, { ...ans, g10: '0,05' }), '4g', /far off \(too high\)/);
+});
+

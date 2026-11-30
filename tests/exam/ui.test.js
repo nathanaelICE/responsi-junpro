@@ -79,3 +79,12 @@ test('each number box shows how it was read, with both readings when ambiguous',
   wc.dispatch('input');
   assert.equal(el.byClass('xl-read')[0].textContent, 'tidak terbaca sebagai angka');
 });
+
+test('the drawer records the K definition when the K item ticks', () => {
+  const b = benchB1();
+  const t = { w: E.truthCutoff(b).w, g: Math.abs(E.truthGain(b)) };
+  const K1 = String(Math.round(t.g * t.w));
+  const store = fakeStore({ bench: b, exam: { paper: 'B1', unlockAll: true, answers: { wc1: String(Math.round(t.w)), K1 } } });
+  mountChecklist(doc.createElement('aside'), store);
+  assert.deepEqual(store.get().exam.kinds, { K1: { text: K1, kind: 'product' } });
+});
