@@ -188,9 +188,12 @@ p $10^{-12}$\; n $10^{-9}$\; $\mu$ $10^{-6}$\; m $10^{-3}$\; k $10^{3}$\; M $10^
 \end{rbox}
 
 % ---------------------------------------------------------------- 12
-\begin{rbox}{12. Cek kalkulator}
-\textbf{L = 10\,mH, C = 100\,nF, R = 100\,$\Omega$}: $\sqrt{LC}=3.16\times10^{-5}$\,s, $\omega_0=31.6$\,krad/s, $f_0=5.03$\,kHz, $\sqrt{L/C}=316\,\Omega$, $Q=3.16$, BW $=1.59$\,kHz, $f_L=4.30$\,kHz, $f_H=5.89$\,kHz; $\alpha=5000\,\mathrm{s^{-1}}<\omega_0$ under, $R_{krit}=632\,\Omega$\\[1pt]
-\textbf{Modul LD3 2.1} (1\,k, 3.3\,mH, 100\,nF): $f_0=8.76$\,k, $f_L=1.54$\,k, $f_H=49.8$\,k, BW $=48.2$\,k, $Q=0.18$\\
+\begin{rbox}{12. Contoh LD3 2.1 (seri): 1\,k$\Omega$, 3.3\,mH, 100\,nF}
+$\sqrt{LC}=1.817\times10^{-5}$\,s $\to$ $\omega_0=5.50\times10^4$\,rad/s, $\boldsymbol{f_0=8.76}$\,\textbf{kHz};\; $X_L=X_C=\sqrt{L/C}=182\,\Omega$\\
+$\frac{R}{2L}=1.515\times10^5$;\; $\sqrt{(1.515\times10^5)^2+3.03\times10^9}=1.612\times10^5$\\
+$\omega_L=9.69\times10^3\to\boldsymbol{f_L=1.54}$\,\textbf{kHz};\; $\omega_H=3.13\times10^5\to\boldsymbol{f_H=49.8}$\,\textbf{kHz}\\
+BW $=48.2$\,kHz $=\frac{R}{2\pi L}$;\; $\boldsymbol{Q=0.18}$ (puncak sangat lebar $\to$ cari $f_0$ pakai fase $0^\circ$)\\
+cek: $\sqrt{f_Lf_H}=8.76$\,k $=f_0$, tapi $\frac{f_L+f_H}{2}=25.7$\,k $\neq f_0$!\; di $f_L$: $X_C=1032$, $X_L=32\,\Omega\to\theta=-45^\circ$\\[1pt]
 \textbf{LD3 1.1} RC 1\,k/100\,$\mu$F: $f_c=1.59$\,Hz ($<$20\,Hz: atur time/div manual)\\
 \textbf{LD2 2.1} step (1\,$\Omega$, 3.3\,mH, 10\,nF): $f_0=27.7$\,kHz, $R_{krit}=1.15$\,k$\Omega$ $\to$ under
 \end{rbox}
