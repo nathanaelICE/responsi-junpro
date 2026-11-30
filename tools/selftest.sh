@@ -2,7 +2,7 @@
 # Headless UI self-test.
 #   Serves app/ on http://127.0.0.1:8770 (reuses a server already running there), loads
 #   index.html?selftest in headless Edge (or Chrome), which runs app/selftest.js: it drives the
-#   panels through sheet items A1-A4 and checks the status line and cursor readouts.
+#   panels through sheet items A1-A4 and a series RLC, and checks the status line and readouts.
 #   Prints the check lines and PASS/FAIL; saves tools/out/selftest.png and selftest-dom.html.
 # Usage: bash tools/selftest.sh        (exit code 0 = PASS)
 set -u

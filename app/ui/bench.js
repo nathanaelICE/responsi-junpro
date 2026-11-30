@@ -1,5 +1,6 @@
 // Bench strip: circuit block between AFG CH1 (vin) and vout, its schematic, nominal component
-// pickers, LM741 supply rails, inductor load, and where each scope probe is clipped (+ x1/x10).
+// pickers (R, C, and for the series RLC types L with its nominal winding resistance), LM741 supply
+// rails, inductor load, and where each scope probe is clipped (+ x1/x10; vmid inside an RLC).
 // Nominal values only: actual (toleranced) values and any computed cutoff are never shown.
 
 import * as E from '../engine/index.js';
@@ -13,6 +14,10 @@ const TYPE_LABEL = {
   active_divider: 'Active: R1, C ∥ R2 + LM741 follower',
   active_noninv: 'Active: RC low-pass + LM741 non-inverting (Rf, Rg)',
   active_inv: 'Active: LM741 inverting, Rf ∥ C feedback',
+  rlc_bpf: 'Series RLC, vout across R (band-pass)',
+  rlc_lpf: 'Series RLC, vout across C (low-pass)',
+  rlc_hpf: 'Series RLC, vout across L (high-pass)',
+  rlc_bsf: 'Series RLC, vout across L+C (band-stop)',
 };
 const NODE_LABEL = {
   afg1: 'AFG CH1 output (= vin)',
@@ -20,6 +25,14 @@ const NODE_LABEL = {
   vin: 'vin (circuit input)',
   vout: 'vout (circuit output)',
   gnd: 'GND / not connected',
+  vmid: 'vmid (RLC only; not connected here)',
+};
+// vmid / vout option text per RLC type (vmid = junction between the first two elements).
+const RLC_NODE_LABEL = {
+  rlc_bpf: ['vmid (between L and C)', 'vout (across R)'],
+  rlc_lpf: ['vmid (between R and L)', 'vout (across C)'],
+  rlc_hpf: ['vmid (between R and C)', 'vout (across L)'],
+  rlc_bsf: ['vmid (between L and C)', 'vout (across L+C)'],
 };
 const RAIL_PRESETS = [[5, -5], [12, -12], [2.5, -2.5], [5, 0]];
 // [L (H), winding r (Ω), label]. 5.6 µH per the lead (kit Unit 4); r = 0.5 Ω is a guess for such a small part.
@@ -54,6 +67,12 @@ const ind = (x, y1, y2) => body(x, y1, x, y2, 32, a => {
   for (let i = 0; i < 4; i++) d += ` a5,4 0 0 1 0,8`;
   return `<path class="w part" d="${d}"/>`;
 });
+/** Horizontal inductor, left to right (four bumps on top). */
+const indH = (x1, y, x2) => body(x1, y, x2, y, 32, a => {
+  let d = `M${a[0]},${a[1]}`;
+  for (let i = 0; i < 4; i++) d += ' a4,5 0 0 1 8,0';
+  return `<path class="w part" d="${d}"/>`;
+});
 const gnd = (x, y) => ln([[x - 9, y], [x + 9, y]]) + ln([[x - 6, y + 4], [x + 6, y + 4]]) + ln([[x - 3, y + 8], [x + 3, y + 8]]);
 function opamp(x, y, topSign, rails) {
   return `<polygon class="w part" points="${x},${y - 28} ${x},${y + 28} ${x + 55},${y}"/>`
@@ -65,14 +84,34 @@ function opamp(x, y, topSign, rails) {
 const fmtV = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} V`;
 const src = (x, y) => `<circle class="w part" cx="${x}" cy="${y}" r="13"/><path class="w part" d="M${x - 7},${y} q3.5,-7 7,0 t7,0"/>`;
 
-/** SVG for the chosen circuit; returns { svg, nodes: {vin:[x,y], vout:[x,y]} }. */
+/**
+ * SVG for the chosen circuit; returns { svg, nodes: {vin:[x,y], vout:[x,y], vmid?:[x,y]}, tags }.
+ * tags[node] = [x, y] draws that node's probe tag there (with a leader line) instead of above it.
+ */
 function schematic(circuit) {
   const { type, parts, load, rails } = circuit;
-  const nom = n => (n === 'C' ? partLabel(parts.C.nom, 'F') : partLabel(parts[n].nom, 'Ω').replace(' ', ''));
+  const nom = n => (n === 'C' ? partLabel(parts.C.nom, 'F') : n === 'L' ? partLabel(parts.L.nom, 'H') : partLabel(parts[n].nom, 'Ω').replace(' ', ''));
   const lbl = (x, y, n, anchor = 'middle') => txt(x, y, `${n} ${nom(n)}`, 'plabel', anchor);
+  const rlcLbl = (x, y, n, anchor = 'middle') => txt(x, y, `${n === 'R1' ? 'R' : n} ${nom(n).replace(' ', '')}`, 'plabel', anchor);
+  const dcr = (x, y, anchor = 'middle') => txt(x, y, `r ${partLabel(parts.L.r ?? E.inductorDcr(parts.L.nom), 'Ω').replace(' ', '')}`, 'small', anchor);
   const Y = 70;
   let s = src(30, Y) + ln([[30, Y + 13], [30, 140]]) + gnd(30, 140) + txt(30, Y - 20, 'AFG CH1', 'small') + ln([[43, Y], [80, Y]]);
-  let vout;
+  let vout, vmid = null;
+  const tags = {};
+  // Series RLC on the top wire: first element 80→160, vmid at 160, second 160→240, vout at 260,
+  // third element from vout down to ground.
+  const hor = { R1: (a, b) => res(a, Y, b, Y), C: (a, b) => cap(a, Y, b, Y), L: (a, b) => indH(a, Y, b) };
+  const ver = { R1: (x, a, b) => res(x, a, x, b), C: (x, a, b) => cap(x, a, x, b), L: (x, a, b) => ind(x, a, b) };
+  const chainRlc = ([e1, e2, e3]) => {
+    s += hor[e1](80, 160) + rlcLbl(120, Y - 14, e1) + hor[e2](160, 240) + rlcLbl(200, Y - 14, e2)
+      + ln([[240, Y], [260, Y]]) + ver[e3](260, Y, 140) + gnd(260, 140) + rlcLbl(272, 108, e3, 'start');
+    if (e1 === 'L') s += dcr(120, Y + 20);
+    if (e2 === 'L') s += dcr(200, Y + 20);
+    if (e3 === 'L') s += dcr(272, 122, 'start');
+    s += dot(160, Y) + txt(160, Y + 34, 'vmid', 'node');
+    vmid = [160, Y];
+    vout = [260, Y];
+  };
   switch (type) {
     case 'none':
       s += ln([[80, Y], [260, Y]]);
@@ -115,6 +154,19 @@ function schematic(circuit) {
       vout = [370, 84];
       break;
     }
+    case 'rlc_bpf': chainRlc(['L', 'C', 'R1']); break;
+    case 'rlc_lpf': chainRlc(['R1', 'L', 'C']); break;
+    case 'rlc_hpf': chainRlc(['R1', 'C', 'L']); break;
+    case 'rlc_bsf':
+      // R along the top, then L and C in series from vout down to ground; vmid between them
+      s += res(80, Y, 180, Y) + rlcLbl(130, Y - 14, 'R1') + ln([[180, Y], [260, Y]]) + dot(200, Y)
+        + ind(200, Y, 118) + rlcLbl(212, 92, 'L', 'start') + dcr(212, 104, 'start')
+        + dot(200, 118) + txt(188, 122, 'vmid', 'node', 'end')
+        + cap(200, 118, 200, 160) + gnd(200, 160) + rlcLbl(212, 143, 'C', 'start');
+      vout = [200, Y];
+      vmid = [200, 118];
+      tags.vmid = [140, 150];
+      break;
     default:
       break;
   }
@@ -128,10 +180,12 @@ function schematic(circuit) {
   } else {
     s += ln([vout, [vout[0] + 30, vout[1]]]) + `<circle class="w" cx="${vout[0] + 34}" cy="${vout[1]}" r="4"/>`;
   }
-  return { svg: s, nodes: { vin: [80, Y], afg1: [80, Y], vout } };
+  const nodes = { vin: [80, Y], afg1: [80, Y], vout };
+  if (vmid) nodes.vmid = vmid;
+  return { svg: s, nodes, tags };
 }
 
-function probeTags(nodes, probes) {
+function probeTags(nodes, probes, tags = {}) {
   let s = '';
   const used = {};
   probes.forEach((p, i) => {
@@ -142,6 +196,13 @@ function probeTags(nodes, probes) {
     }
     if (!nodes[p.node]) return;
     const [x, y] = nodes[p.node];
+    if (tags[p.node]) {
+      const [tx, ty0] = tags[p.node];
+      const k = used[p.node] = (used[p.node] ?? 0) + 1, ty = ty0 + (k - 1) * 16;
+      s += `<g class="ptag ch${i + 1}"><line x1="${x}" y1="${y}" x2="${tx + 22}" y2="${ty - 4}"/><rect x="${tx - 22}" y="${ty - 10}" width="44" height="13" rx="3"/>`
+        + `<text x="${tx}" y="${ty}" text-anchor="middle">CH${i + 1} x${p.sw}</text></g>`;
+      return;
+    }
     const k = used[`${x},${y}`] = (used[`${x},${y}`] ?? 0) + 1;
     const ty = y - 26 - (k - 1) * 16;
     s += `<g class="ptag ch${i + 1}"><line x1="${x}" y1="${y}" x2="${x}" y2="${ty + 4}"/><rect x="${x - 22}" y="${ty - 10}" width="44" height="13" rx="3"/>`
@@ -222,14 +283,21 @@ export function mountBench(root, { store, act }) {
     if (key !== lastParts) {
       lastParts = key;
       partsList.innerHTML = used.length === 0 ? '<div class="dim">No components in this block.</div>' : used.map(n => {
-        const kit = n === 'C' ? E.KIT_C : E.KIT_R, unit = n === 'C' ? 'F' : 'Ω';
-        return `<label>${n} <select data-part="${n}">${kit.map(v => `<option value="${v}"${Math.abs(v - circuit.parts[n].nom) < 1e-9 * v ? ' selected' : ''}>${partLabel(v, unit)}</option>`).join('')}</select></label>`;
+        const kit = n === 'C' ? E.KIT_C : n === 'L' ? E.KIT_L : E.KIT_R, unit = n === 'C' ? 'F' : n === 'L' ? 'H' : 'Ω';
+        // inductors show their nominal winding resistance next to the value
+        const text = v => (n === 'L' ? `${partLabel(v, unit)} · ${partLabel(E.inductorDcr(v), 'Ω')}` : partLabel(v, unit));
+        const name = n === 'R1' && E.isRlc(circuit.type) ? 'R' : n;
+        const tip = n === 'L' ? ' title="Inductor value · nominal winding resistance r (DCR)"' : '';
+        return `<label${tip}>${name} <select data-part="${n}">${kit.map(v => `<option value="${v}"${Math.abs(v - circuit.parts[n].nom) < 1e-9 * v ? ' selected' : ''}>${text(v)}</option>`).join('')}</select></label>`;
       }).join('');
     }
     $('.rails').style.display = active ? '' : 'none';
     setVal('[data-ctl=vpos]', circuit.rails.vpos);
     setVal('[data-ctl=vneg]', circuit.rails.vneg);
 
+    // The inductor load is not part of the series RLC exercise: hide it there unless it is on (so it
+    // can still be switched off). Keeps the strip no taller with three pickers.
+    $('.load').style.display = E.isRlc(circuit.type) && !circuit.load.on ? 'none' : '';
     $('[data-ctl=load-on]').checked = circuit.load.on;
     const L = circuit.load.L, unit = L >= 1 ? 1 : L >= 1e-3 ? 1e-3 : 1e-6;
     if (document.activeElement !== $('[data-ctl=L]') && document.activeElement !== lUnit) {
@@ -238,13 +306,19 @@ export function mountBench(root, { store, act }) {
     }
     setVal('[data-ctl=r]', circuit.load.r);
 
+    const rlc = RLC_NODE_LABEL[circuit.type];
     probes.forEach((p, i) => {
+      const sel = $(`[data-ctl=node${i}]`);
+      const mid = sel.querySelector('option[value=vmid]'), out = sel.querySelector('option[value=vout]');
+      mid.textContent = rlc ? rlc[0] : NODE_LABEL.vmid;
+      out.textContent = rlc ? rlc[1] : NODE_LABEL.vout;
+      mid.hidden = !rlc && p.node !== 'vmid';
       setVal(`[data-ctl=node${i}]`, p.node);
       $(`[data-ctl=sw${i}]`).classList.toggle('x10', p.sw === 10);
     });
 
     const sch = schematic(circuit);
-    svg.innerHTML = sch.svg + probeTags(sch.nodes, probes);
+    svg.innerHTML = sch.svg + probeTags(sch.nodes, probes, sch.tags);
   }
   return { render };
 }

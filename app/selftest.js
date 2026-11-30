@@ -1,6 +1,7 @@
 // Headless self-test (index.html?selftest). Drives the real panel controls (key clicks, knob
-// wheel events, bench switches) through last year's sheet items A1-A4 and checks the scope
-// status line, measurements and cursor readouts. Prints SELFTEST PASS / SELFTEST FAIL into
+// wheel events, bench switches) through last year's sheet items A1-A4, then a series RLC at
+// resonance and fH, and checks the scope status line, measurements, cursor readouts and the bench
+// strip height. Prints SELFTEST PASS / SELFTEST FAIL into
 // #selftest-out and document.title. Never touches the user's saved bench (main.js skips
 // localStorage when ?selftest is in the URL).
 
@@ -221,6 +222,63 @@ export async function run(T) {
     s = screen();
     check('Single completes at once on a running signal (Stop)', s.status === 'Stop', s.status);
     key('scope.runstop');
+
+    // ---- Series RLC (lab module Unit 3, Percobaan 2.1: R 1 kΩ, L 3.3 mH, C 100 nF, sine 2 Vpp)
+    const change = (sel, value) => { const e = el(sel); e.value = value; e.dispatchEvent(new Event('change', { bubbles: true })); };
+    const benchH = () => Math.round(el('#bench').getBoundingClientRect().height);
+    const hNone = benchH();
+    change('#bench [data-ctl=type]', 'rlc_bpf');
+    change('#bench [data-part=R1]', '1000');
+    change('#bench [data-part=L]', String(3.3e-3));
+    change('#bench [data-part=C]', String(100e-9));
+    change('#bench [data-ctl=node0]', 'vin');
+    change('#bench [data-ctl=node1]', 'vout');
+    const cb = store.get().bench.circuit;
+    check('RLC: circuit, parts and probes set from the bench strip',
+      cb.type === 'rlc_bpf' && cb.parts.R1.nom === 1000 && cb.parts.L.nom === 3.3e-3 && cb.parts.C.nom === 100e-9
+        && store.get().bench.probes.map(p => p.node).join() === 'vin,vout', JSON.stringify({ type: cb.type, p: store.get().bench.probes }));
+    const schem = el('#bench .schem').textContent;
+    check('RLC schematic: nominal R, L (with r) and C, vmid node, both probe tags',
+      ['R 1kΩ', 'L 3.3mH', 'r 10Ω', 'C 100nF', 'vmid', 'CH1 x1', 'CH2 x1'].every(t => schem.includes(t)), schem);
+    check('RLC bench strip shows no computed value (no Hz / Q on it)', !/Hz|\bQ\b|f0/.test(el('#bench').textContent), el('#bench').textContent.slice(0, 200));
+    const parts = [...document.querySelectorAll('#bench .parts-list label')].map(l => l.textContent.trim().split(/\s/)[0]).join(',');
+    check('RLC component pickers R, L, C', parts === 'R,L,C', parts);
+    const heights = { none: hNone };
+    for (const t of ['rc_lpf', 'active_noninv']) { change('#bench [data-ctl=type]', t); heights[t] = benchH(); } // for the log
+    for (const t of ['rlc_lpf', 'rlc_hpf', 'rlc_bsf', 'rlc_bpf']) {
+      change('#bench [data-ctl=type]', t);
+      heights[t] = benchH();
+      const sv = el('#bench .schem').textContent;
+      if (!(sv.includes('vmid') && sv.includes('L 3.3mH'))) check(`RLC schematic ${t}`, false, sv);
+    }
+    check('bench strip is no taller with an RLC circuit than with none', Object.entries(heights).every(([t, h]) => !t.startsWith('rlc') || h <= hNone), JSON.stringify(heights));
+    check('vmid probe choice is offered for RLC circuits', !el('#bench [data-ctl=node1] option[value=vmid]').hidden
+      && el('#bench [data-ctl=node1] option[value=vmid]').textContent === 'vmid (between L and C)');
+
+    // AFG CH1: sine 2 Vpp, 0 V offset, at the true resonance (the test may read the truth)
+    el('#afg .afg-tab[data-tab="0"]').click(); // select CH1 without toggling it (A4 left CH2 selected)
+    key('afg.wave'); soft('afg', 'Sine');
+    afgEnter('Offset', '0', 'V');
+    afgEnter('Amp', '2', 'Vpp');
+    const tr = E.truthResonance(store.get().bench);
+    afgEnter('Freq', tr.f0.toFixed(1), 'Hz');
+    key('scope.autoset');
+    s = screen();
+    const g = meas('Pk-Pk', 1) / meas('Pk-Pk', 0);
+    const ph0 = E.measureTrace(acqNow(), 'Phase', 0, 1).value;
+    check("RLC at f0: Trig'd, Pk-Pk ratio ≈ peak gain, phase ≈ 0°", s.status === "Trig'd" && near(g, tr.gainAtF0, 0.03 * tr.gainAtF0) && near(ph0, 0, 3),
+      `${s.status} ratio ${g?.toFixed(4)} vs ${tr.gainAtF0.toFixed(4)}, phase ${ph0}`);
+    afgEnter('Freq', tr.fH.toFixed(1), 'Hz');
+    const gH = meas('Pk-Pk', 1) / meas('Pk-Pk', 0), phH = E.measureTrace(acqNow(), 'Phase', 0, 1).value;
+    // ideal −45°; the x1 probe's 116 pF across R adds a little lag at fH, so compare with the truth
+    const phHt = E.truthTransfer(store.get().bench, tr.fH).phaseDeg;
+    check('RLC at fH: ratio ≈ peak/√2, phase ≈ −45° (as the truth, ±2°)', near(gH, tr.gainAtF0 / Math.SQRT2, 0.03 * tr.gainAtF0) && near(phH, phHt, 2) && near(phHt, -45, 5),
+      `${gH?.toFixed(4)} ${phH} vs ${phHt}`);
+    const X = await import('./exam/index.js');
+    const items = X.check('RLC', store.get().bench, {});
+    const r1 = items.filter(x => x.id.startsWith('r1.'));
+    check('RLC paper: set-up items (1) tick from the bench', r1.every(x => x.ok), r1.filter(x => !x.ok).map(x => x.reason).join('; '));
+    afgEnter('Freq', tr.f0.toFixed(1), 'Hz');
   } catch (e) {
     failed++;
     log.push(`FAIL exception: ${e.message}`);
