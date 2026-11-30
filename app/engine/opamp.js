@@ -28,7 +28,7 @@ const peakAbs = v => v.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
  * Apply the output stage limits to the linear output signal vLin.
  * YL(f): load admittance (null = no load). When the load current would exceed iLim the op-amp
  * becomes a current source: i(t) is clamped and v = ZL{i} (exact for an r + sL load).
- * Then v(t) is clamped to the rail window. Returns { sig, clipped, currentLimited };
+ * Then v(t) is clamped to outputWindow(rails). Returns { sig, clipped, currentLimited };
  * sig is vLin itself when nothing limits.
  */
 export function limitOutput(vLin, YL, rails) {
