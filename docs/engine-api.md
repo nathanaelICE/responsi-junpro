@@ -307,6 +307,21 @@ Circuit / LM741
 - Probe loading ignored on op-amp outputs (spec); probes on vin/afg1 and on afg2 load the 50 Ω source.
 - Inductor has no tolerance; winding resistance floored at 1 mΩ.
 
+UI (`app/ui/`, `app/main.js`) — panel behaviour the notes do not describe
+- AFG CH1/CH2 key selects the channel and toggles its output in one press (the notes do not say one or two presses). Clicking a channel tab on the AFG screen selects it without toggling; this is a virtual-only convenience (the real screen is not touch).
+- AFG Pulse soft key = square wave with the Duty parameter selected (no separate pulse wave). Ramp shows a fixed, greyed "Symmetry 100.0 %" (settable on the real AFG). The DC wave's only parameter row is labelled "Offset" (the manual's DC procedure names no soft key). Wave → Page Down shows DC, Noise (inert), Page Up.
+- AFG Utility top page shows only CH1 Setting / CH2 Setting / System. CH Setting soft keys: Output, Inversion, Load, Amp Limit, Upper Limit, Lower Limit (only Output and Load act). Load toggles HighZ ↔ 50Ω (real: 1–999 Ω, 50, 75, HighZ). Phase Sync toggles Independent ↔ Sync directly. System menu is two pages of five keys + Page Down in the manual's table order (Preset on page 2).
+- AFG entry: digits commit only with a unit soft key; ◀ is backspace while typing. Knob changes the underlined digit (default steps 100 Hz, 0.1 V, 0.1 V, 1°, 1 %); ◀ ▶ move it. Display formats for Amp/Offset ("4.000 Vpp", "100 mVpp", "1.500 V", "0 mV"); Freq uses the manual's 9-digit comma-grouped form. When a typed value or a Load change is clamped, a message says "… limited to …".
+- Knobs: mouse-wheel notch = one detent; touchpad scrolling accumulates, one detent per 100 px; Shift = ×10; drag 10 px per detent; click without drag = push. Clockwise = smaller V/div, faster s/div, cursors right/up, level up, trace up; horizontal POSITION clockwise moves the waveform right. Steps: VARIABLE 0.02 div, vertical POSITION 0.04 div (clamped ±8 div), LEVEL V/div ÷ 25, horizontal POSITION s/div ÷ 25.
+- Cursor key: with the cursor menu closed it opens the menu (and turns H cursors on only if cursors were off); with it open it cycles H → V → off. "Set Cursor Positions As 100%" is greyed unless the active unit is % or ° (inferred from the greyed key in the SCOPE_p046 screenshot taken in S).
+- Cursor read-out source: follows the channel key last pressed (turning a channel on or opening its menu); turning the source channel off moves it to the other channel if that is on; also settable with a "Source" side key in the Cursor menu. The read-out box starts with the source channel's number and colour.
+- Cursor read-out: ΔV is shown as a magnitude (manual s48: 540mV / −480mV / Δ1.02V next to dV/dt −25.5mV/s), Δt keeps the sign of t2 − t1; voltages below V/div ÷ 1000 read 0; % and ° with one decimal; ①/② mark the cursors.
+- Status/readout glyphs: GND coupling "⏚", trigger slope "↑"/"↓" for the manual's printed "ƒ" icon, "F" readout with 6 significant digits and a k prefix only from 10 kHz ("F 1000.00Hz" as in the display figure and the spec; the s24 Autoset screenshot shows "F 1.00000kHz"). Measurement value "--" when not measurable, "?" appended when clipped. Top bar "10k pts" is static.
+- Measure → Add Measurement shows the manual's full V/I, Time, Delay lists; items the engine does not model are greyed and cannot be added; VARIABLE + Select or a click adds. Remove Measurement → Select Measurement lists the shown items (VARIABLE + Select or click removes one; the UI patches `scope.measure`).
+- Autoset: failure messages use the engine reason, except a flat ~0 V input on every channel that is on reads "no signal detected". Undo Autoset (bottom menu after a successful Autoset) restores the scope state from before it (UI-side).
+- Force-Trig: with Single armed it completes the acquisition with a free-running capture; in Run with no trigger it shows one free-running frame until a real trigger replaces it.
+- Bench strip: inductor presets "5.6 µH (kit Unit 4)" with r = 0.5 Ω (r is a guess) and 10 mH with 25 Ω; rail presets ±5, ±12, ±2.5, +5/0 V.
+
 ## Changes after review (2026-11-30)
 
 Additive only, except the one permitted behaviour change marked **changed**. State shape untouched.

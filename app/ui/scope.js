@@ -185,7 +185,7 @@ export function mountScope(root, { store, act }) {
     const b = bench(), sc = b.scope;
     if (ui.menu === 'cursor') {
       // cursor read-out source (engine field cursor.src; not described in the manual)
-      return [{ t: 'Source', v: `CH${sc.cursor.src + 1}`, a: () => act(x => patchCursor(x, { src: 1 - x.scope.cursor.src })) }];
+      return [{ t: 'Source', v: `CH${sc.cursor.src + 1}`, on: true, a: () => act(x => patchCursor(x, { src: 1 - x.scope.cursor.src })) }];
     }
     switch (ui.side) {
       case 'probe': {
@@ -324,11 +324,26 @@ export function mountScope(root, { store, act }) {
   };
   $('.sc-fn').append(...Object.values(fnKeys));
 
+  /** Engine reason, except a flat ~0 V input on every channel that is on reads "no signal detected". */
+  function autosetReason(b, reason) {
+    if (reason === 'no channel is on') return reason;
+    try {
+      const { nodes } = E.nodeSignals(b);
+      const live = b.scope.ch.some((c, i) => {
+        if (!c.on) return false;
+        const st = E.signalStats(E.channelSignal(b, i, nodes));
+        return Math.max(Math.abs(st.max), Math.abs(st.min)) / c.atten >= E.AUTOSET_MIN_VPP;
+      });
+      return live ? reason : 'no signal detected';
+    } catch {
+      return reason;
+    }
+  }
   const runKeys = {
     autoset: makeKey('scope.autoset', 'Autoset', () => {
       const before = bench(), r = E.autoset(before);
       if (r.ok) { ui.undoScope = before.scope; act(() => r.bench); setMenu('autoset'); ui.lastAcq = null; }
-      else say(`Autoset failed: ${r.reason}`);
+      else say(`Autoset failed: ${autosetReason(before, r.reason)}`);
       render();
     }, 'autoset'),
     run: makeKey('scope.runstop', 'Run/Stop', () => { act((x, rnd) => E.pressRunStop(x, rnd)); render(); }, 'runstop'),
@@ -358,9 +373,16 @@ export function mountScope(root, { store, act }) {
     col.className = `vcol ch${i + 1}`;
     const key = makeKey(`scope.ch${i + 1}`, `CH${i + 1}`, () => {
       const on = bench().scope.ch[i].on, m = `ch${i}`;
-      if (!on) { act(x => patchCh(x, i, { on: true })); setMenu(m); }
-      else if (ui.menu !== m) setMenu(m);
-      else { act(x => patchCh(x, i, { on: false })); setMenu(null); }
+      // the cursor read-out source follows the channel key last used (guess, see docs/engine-api.md)
+      if (!on) { act(x => patchCursor(patchCh(x, i, { on: true }), { src: i })); setMenu(m); }
+      else if (ui.menu !== m) { act(x => patchCursor(x, { src: i })); setMenu(m); }
+      else {
+        act(x => {
+          const y = patchCh(x, i, { on: false });
+          return y.scope.cursor.src === i && y.scope.ch[1 - i].on ? patchCursor(y, { src: 1 - i }) : y;
+        });
+        setMenu(null);
+      }
       render();
     }, `chkey ch${i + 1}`);
     chKeys.push(key);
@@ -432,17 +454,31 @@ export function mountScope(root, { store, act }) {
     if (y < 0 || y > H) { g.fillStyle = color; g.font = '10px sans-serif'; g.textAlign = 'left'; g.fillText(y < 0 ? '▲' : '▼', x + 19, yy + 4); }
   }
 
-  function cursorText(r) {
+  function cursorText(r, vres) {
     if (!r) return '';
+    const snap = v => (v === null || v === undefined ? v : Math.abs(v) < vres ? 0 : v); // below display resolution → 0
     if (r.mode === 'h') {
       const u = r.unit, rd = r.reading;
       const pos = v => (u === '%' ? fmtRel(v, '%') : u === 'deg' ? fmtRel(v, '°') : si(v, 's'));
       const c1 = rd ? pos(rd.c1) : '--', c2 = rd ? pos(rd.c2) : '--';
       const d = !rd ? '--' : u === 's' ? si(rd.delta, 's') : u === 'hz' ? si(rd.delta, 'Hz') : u === '%' ? fmtRel(rd.delta, '%') : fmtRel(rd.delta, '°');
-      return `① ${c1.padEnd(9)} ${si(r.volts[0], 'V')}\n② ${c2.padEnd(9)} ${si(r.volts[1], 'V')}\nΔ${d.padEnd(10)} Δ${si(r.dv, 'V')}\ndV/dt ${si(r.dvdt, 'V/s')}`;
+      // ΔV as a magnitude like the manual (s48: 540mV / −480mV / Δ1.02V with dV/dt −25.5mV/s)
+      const dv = snap(r.dv), dvdt = dv === 0 ? 0 : r.dvdt;
+      return `① ${c1.padEnd(9)} ${si(snap(r.volts[0]), 'V')}\n② ${c2.padEnd(9)} ${si(snap(r.volts[1]), 'V')}\n`
+        + `Δ${d.padEnd(10)} Δ${si(dv === null ? null : Math.abs(dv), 'V')}\ndV/dt ${si(dvdt, 'V/s')}`;
     }
-    const rd = r.reading, f = v => (r.unit === '%' ? fmtRel(v, '%') : si(v, 'V'));
-    return `① ${rd ? f(rd.c1) : '--'}\n② ${rd ? f(rd.c2) : '--'}\nΔ${rd ? f(rd.delta) : '--'}`;
+    const rd = r.reading, f = v => (r.unit === '%' ? fmtRel(v, '%') : si(snap(v), 'V'));
+    return `① ${rd ? f(rd.c1) : '--'}\n② ${rd ? f(rd.c2) : '--'}\nΔ${rd ? f(Math.abs(rd.delta)) : '--'}`;
+  }
+
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function showError(text) {
+    // shown at once, no timer and no redraw request, so a persistent error cannot loop
+    clearTimeout(ui.msgTimer);
+    ui.msg = text;
+    const m = $('.sc-msg');
+    m.textContent = text;
+    m.style.display = '';
   }
 
   function draw() {
@@ -453,9 +489,11 @@ export function mountScope(root, { store, act }) {
       acq = E.acquire(b, { nodes, npts: 1000 });
     } catch (e) {
       console.error(e);
-      say(`Engine error: ${e.message}`);
+      clearTimeout(autoTimer);
+      showError(`Engine error: ${e.message}`);
       return;
     }
+    if (ui.msg.startsWith('Engine error')) ui.msg = ''; // recovered
     if (acq.traces) ui.lastAcq = acq;
     const src = acq.traces ? acq : ui.lastAcq;
     const shown = src && { ...src, traces: src.traces.map((t, i) => (sc.ch[i].on ? t : null)) };
@@ -501,7 +539,10 @@ export function mountScope(root, { store, act }) {
     $('#sc-st-h').textContent = `${scaleLabel(sc.tdiv, 's')} H ${hposLabel(sc.hpos)}`;
     $('#sc-st-trig').innerHTML = `<span class="ch${trSrc + 1}"><i>${trSrc + 1}</i></span> ${sc.trig.slope === 'rise' ? '↑' : '↓'} ${si(sc.trig.level, 'V')} DC`;
     $('#sc-freq').textContent = scopeFreq(acq.trigFreq);
-    $('#sc-cursor').textContent = cursorText(E.cursorReadout(b, shown ?? acq));
+    const cs = cur.src, curEl = $('#sc-cursor');
+    curEl.className = `sc-cursor src${cs + 1}`;
+    curEl.innerHTML = `<span class="csrc ch${cs + 1}"><i>${cs + 1}</i> CH${cs + 1}${sc.ch[cs].on ? '' : ' (off)'}</span>\n`
+      + esc(cursorText(E.cursorReadout(b, shown ?? acq), sc.ch[cs].vdiv / 1000));
     $('#sc-cursor').style.display = cur.mode === 'off' ? 'none' : '';
     const meas = E.measureAll(b, shown ?? acq);
     const hiMeas = ui.popup?.group === 'remove' ? ui.popup.idx : -1;
@@ -567,6 +608,7 @@ export function mountScope(root, { store, act }) {
   return {
     render,
     drawNow: () => { render(); draw(); },
+    say,
     reset() { setMenu(null); ui.lastAcq = null; ui.undoScope = null; ui.measSrc = [0, 1]; render(); },
     ui,
   };

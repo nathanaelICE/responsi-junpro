@@ -17,6 +17,7 @@ const near = (x, want, tol) => x !== null && x !== undefined && Math.abs(x - wan
 
 export async function run(T) {
   const { store, E } = T;
+  const realRandom = Math.random;
   const log = [];
   let failed = 0;
   const check = (name, ok, detail = '') => {
@@ -61,6 +62,13 @@ export async function run(T) {
     store.update(s => ({ ...s, bench: E.defaultBench(mulberry32(12345)) }));
     T.afg.reset();
     T.scope.reset();
+    Math.random = mulberry32(99); // the panels draw hidden AFG phases from Math.random: make them repeatable
+
+    // ---- Autoset with every output off: fails, and says why
+    key('scope.autoset');
+    let s = screen();
+    check('Autoset with all outputs off says "no signal detected"', el('.sc-msg').textContent === 'Autoset failed: no signal detected',
+      el('.sc-msg').textContent);
 
     // ---- A1: AFG CH1 = 1.5 + 2 sin(2000πt): Sine, 1 kHz, 4 Vpp, offset 1.5 V, phase 0°, output on, HighZ
     key('afg.wave'); soft('afg', 'Sine');
@@ -78,7 +86,7 @@ export async function run(T) {
     // ---- A2: scope CH1 on the AFG node, DC, 2 V/div, steady; cursors on max/min and one period
     turn('scope.vdiv1', -4); // 100 mV → 2 V
     turn('scope.tdiv', -4); // 10 µs → 200 µs
-    let s = screen();
+    s = screen();
     check('A2 status line "1 == 2V"', s.ch === '1 == 2V', s.ch);
     check('A2 horizontal "200µs H 0.000s"', s.h === '200µs H 0.000s', s.h);
     check("A2 trigger status Trig'd", s.status === "Trig'd", s.status);
@@ -99,13 +107,15 @@ export async function run(T) {
     s = screen();
     check('A2 V cursors on max/min (3.5 V, −0.5 V, Δ within 5 %)',
       near(r.volts[0], 3.5, 0.1) && near(r.volts[1], -0.5, 0.1) && near(Math.abs(r.dv), 4, 0.2), `${r.volts.map(v => v.toFixed(3))} Δ${r.dv.toFixed(3)}`);
-    check('A2 V cursor readout box', s.cursor.includes('① 3.52V') && s.cursor.includes('② −520mV') && s.cursor.includes('Δ−4.04V'), JSON.stringify(s.cursor));
+    check('A2 V cursor readout box (source CH1, Δ as a magnitude like the manual)',
+      s.cursor.startsWith('1 CH1') && s.cursor.includes('① 3.52V') && s.cursor.includes('② −520mV') && s.cursor.includes('Δ4.04V'), JSON.stringify(s.cursor));
     soft('scope', 'H Cursor');
     turn('scope.variable', 5, true); // cursor 2: 7 → 8 div = one period at 200 µs/div
     r = readout();
     s = screen();
     check('A2 H cursors one period apart (Δt 1 ms)', r.mode === 'h' && near(r.dt, 1e-3, 1e-6), `${r.dt}`);
-    check('A2 H cursor readout box shows Δ1.00ms', s.cursor.includes('Δ1.00ms'), JSON.stringify(s.cursor));
+    check('A2 H cursor readout box shows Δ1.00ms and Δ0.00V (no float residue)',
+      s.cursor.includes('Δ1.00ms') && s.cursor.includes('Δ0.00V') && s.cursor.includes('dV/dt 0.00V/s'), JSON.stringify(s.cursor));
 
     // ---- A3: (a) AC coupling, x1, 2 V/div  (b) probe switch x10, 200 mV/div
     key('scope.ch1'); soft('scope', 'Coupling');
@@ -123,32 +133,58 @@ export async function run(T) {
     key('bench.sw0');
     soft('scope', 'Coupling'); soft('scope', 'Coupling'); // AC → GND → DC
     turn('scope.vdiv1', -3);
+
+    // ---- CH1 → Probe → Attenuation (VARIABLE) and Set to 10X: display scale only
+    const atten = () => store.get().bench.scope.ch[0].atten;
+    soft('scope', 'Probe'); soft('scope', 'Attenuation'); turn('scope.variable', 1);
+    s = screen();
+    check('Probe → Attenuation, VARIABLE +1 → 2X, V/div follows ("1 == 4V")', atten() === 2 && s.ch === '1 == 4V', `${atten()} ${s.ch}`);
+    soft('scope', 'Set to 10X');
+    s = screen();
+    check('Set to 10X → "1 == 20V", x1 probe reads ten times (Pk-Pk 40 V)', atten() === 10 && s.ch === '1 == 20V' && near(meas('Pk-Pk'), 40, 0.5),
+      `${atten()} ${s.ch} ${meas('Pk-Pk')}`);
+    turn('scope.variable', -3); // 10X → 5X → 2X → 1X
+    s = screen();
+    check('Attenuation back to 1X → "1 == 2V"', atten() === 1 && s.ch === '1 == 2V', `${atten()} ${s.ch}`);
+
     key('afg.ch2');
     key('afg.wave'); soft('afg', 'Sine');
     afgEnter('Freq', '1', 'kHz');
     afgEnter('Amp', '4', 'Vpp');
     afgEnter('Offset', '1.5', 'V');
     afgEnter('Phase', '180', '°');
-    key('afg.utility'); soft('afg', 'System'); soft('afg', 'Phase Sync');
     const afg = store.get().bench.afg;
-    check('A4 AFG CH2 set (sine 1 kHz 4 Vpp 1.5 V 180°, on) and Phase Sync = Sync',
-      afg.ch[1].on && afg.ch[1].freq === 1000 && afg.ch[1].amp === 4 && afg.ch[1].offset === 1.5 && afg.ch[1].phase === 180 && afg.phaseSync === 'sync',
+    check('A4 AFG CH2 set (sine 1 kHz 4 Vpp 1.5 V 180°, on), Phase Sync still Independent',
+      afg.ch[1].on && afg.ch[1].freq === 1000 && afg.ch[1].amp === 4 && afg.ch[1].offset === 1.5 && afg.ch[1].phase === 180 && afg.phaseSync === 'independent',
       JSON.stringify({ ch2: afg.ch[1], sync: afg.phaseSync }));
     key('scope.ch2');
     turn('scope.vdiv2', -4);
     s = screen();
     check('A4 status line "1 == 2V 2 == 2V"', s.ch === '1 == 2V 2 == 2V', s.ch);
+    check('pressing CH2 makes it the cursor source (readout names CH2)', store.get().bench.scope.cursor.src === 1 && s.cursor.startsWith('2 CH2'),
+      JSON.stringify(s.cursor.slice(0, 12)));
     key('scope.measure'); soft('scope', 'Add Measurement'); soft('scope', 'Delay'); key('scope.select');
+    const phInd = meas('Phase');
+    s = screen();
+    check('A4 Independent: measured phase is not the set 180° (hidden offset)', phInd !== null && !near(Math.abs(phInd), 180, 5), `${phInd} | ${s.meas}`);
+    key('afg.utility'); soft('afg', 'System'); soft('afg', 'Phase Sync');
+    check('A4 Utility → System → Phase Sync = Sync', store.get().bench.afg.phaseSync === 'sync');
     const ph = meas('Phase');
-    check('A4 Phase measurement CH1→CH2 ≈ 180°', near(Math.abs(ph), 180, 2), `${ph}`);
+    s = screen();
+    check('A4 Sync: Phase CH1→CH2 ≈ 180° (engine and strip text)', near(Math.abs(ph), 180, 2) && /Phase −?180\.0°/.test(s.meas), `${ph} | ${s.meas}`);
     key('scope.cursor'); // reopens the menu, cursors stay H
     soft('scope', 'H Unit'); soft('scope', 'H Unit'); soft('scope', 'H Unit');
     check('A4 H Unit = °', store.get().bench.scope.cursor.hUnit === 'deg');
+    // place both cursors from scratch: cursor 1 → 2.5 div, cursor 2 → 7.5 div (one 1 ms period at 200 µs/div)
+    const selCursor = want => { for (let k = 0; k < 3 && store.get().bench.scope.cursor.sel !== want; k++) soft('scope', 'H Cursor'); };
+    selCursor('1'); turn('scope.variable', -60, true); turn('scope.variable', 12, true); turn('scope.variable', 5);
+    selCursor('2'); turn('scope.variable', 60, true); turn('scope.variable', -12, true); turn('scope.variable', -5);
+    const hpos = store.get().bench.scope.cursor.h;
+    check('A4 cursors placed at 2.5 and 7.5 div', near(hpos[0], 2.5, 1e-9) && near(hpos[1], 7.5, 1e-9), JSON.stringify(hpos));
     soft('scope', 'Set Cursor Positions As 100%');
     const ref = store.get().bench.scope.cursor.ref.h;
     check('A4 100 % reference = one period', ref && near(ref[1] - ref[0], 1e-3, 1e-6), JSON.stringify(ref));
-    for (let k = 0; k < 3 && store.get().bench.scope.cursor.sel !== '2'; k++) soft('scope', 'H Cursor');
-    turn('scope.variable', -12, true); turn('scope.variable', -5); // cursor 2: 8 → 5.5 div
+    turn('scope.variable', -12, true); turn('scope.variable', -5); // cursor 2: 7.5 → 5 div
     r = readout();
     s = screen();
     check('A4 cursors read 180° ± 10°', r.reading && near(Math.abs(r.reading.delta), 180, 10), `${r.reading?.delta}`);
@@ -170,6 +206,12 @@ export async function run(T) {
     el('#scope .sc-popup [data-idx="3"]').click(); // click CH1→CH2 Phase in the list
     check('clicking a list item removes it', kinds() === 'Max,Pk-Pk,Period', kinds());
 
+    // ---- Autoset on live signals (Fit Screen)
+    key('scope.autoset');
+    s = screen();
+    check('Autoset: "1 == 1V 2 == 1V", "500µs H 0.000s", trigger 1 ↑ 1.50V, Trig\'d',
+      s.ch === '1 == 1V 2 == 1V' && s.h === '500µs H 0.000s' && s.trig === '1 ↑ 1.50V DC' && s.status === "Trig'd", `${s.ch} | ${s.h} | ${s.trig} | ${s.status}`);
+
     // ---- Run/Stop and Single
     key('scope.runstop');
     s = screen();
@@ -185,6 +227,7 @@ export async function run(T) {
     console.error(e);
   }
 
+  Math.random = realRandom;
   const verdict = failed ? `SELFTEST FAIL (${failed} failed)` : 'SELFTEST PASS';
   log.push(verdict);
   const out = document.createElement('pre');

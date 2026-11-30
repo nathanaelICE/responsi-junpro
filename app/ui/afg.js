@@ -173,6 +173,20 @@ export function mountAfg(root, { store, act, actRnd }) {
     return before !== bench();
   }
 
+  /** Utility → CHn Setting → Load; says so when the new load's limits clamp Amp or Offset. */
+  function setLoad(i, load) {
+    const old = bench().afg.ch[i];
+    act((b, rnd) => E.afgSet(b, i, 'load', load, rnd));
+    const now = bench().afg.ch[i], notes = [];
+    for (const p of ['amp', 'offset']) {
+      if (Math.abs(now[p] - old[p]) > 1e-12) {
+        const d = display(p, now[p], 0);
+        notes.push(`${PARAM_LABEL[p]} limited to ${d.num} ${d.unit}`);
+      }
+    }
+    if (notes.length) say(`Load ${load === 50 ? '50Ω' : 'HighZ'}: ${notes.join(', ')}`);
+  }
+
   function typeKey(k) {
     if (!['waves', 'waves2', 'params'].includes(ui.page)) return;
     if (ui.entry === null) ui.entry = '';
@@ -252,7 +266,7 @@ export function mountAfg(root, { store, act, actRnd }) {
         return [
           { label: 'Output', value: c.on ? 'On' : 'Off', action: () => act((b, rnd) => E.afgSet(b, i, 'on', !c.on, rnd)) },
           { label: 'Inversion', value: 'Off', action: inert('Inversion') },
-          { label: 'Load', value: c.load === 50 ? '50Ω' : 'HighZ', action: () => act((b, rnd) => E.afgSet(b, i, 'load', c.load === 50 ? 'highz' : 50, rnd)) },
+          { label: 'Load', value: c.load === 50 ? '50Ω' : 'HighZ', action: () => setLoad(i, c.load === 50 ? 'highz' : 50) },
           { label: 'Amp Limit', value: 'Off', action: inert('Amp limit') },
           { label: 'Upper<br>Limit', action: inert('Upper limit') },
           { label: 'Lower<br>Limit', action: inert('Lower limit') },

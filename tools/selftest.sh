@@ -31,16 +31,25 @@ for c in \
 done
 if [ -z "$BROWSER" ]; then echo "SELFTEST FAIL: no Edge or Chrome found"; exit 2; fi
 
-up() { curl -s -f -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/index.html"; }
+up() { curl -s -f -o /dev/null --noproxy '*' --max-time 3 "http://127.0.0.1:$PORT/index.html"; }
+# Only a server this script started is ever stopped; one already running (e.g. the user's) is reused.
 SERVER_PID=""
 cleanup() { if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null; fi; }
 trap cleanup EXIT
-if ! up; then
+if up; then
+  echo "server: reusing the one already on port $PORT (left running)"
+else
   if [ -z "$PY" ]; then echo "SELFTEST FAIL: no python to serve app/"; exit 2; fi
   "$PY" -m http.server "$PORT" --bind 127.0.0.1 -d "$(winpath "$ROOT/app")" >"$OUT/server.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 40); do up && break; sleep 0.25; done
   if ! up; then echo "SELFTEST FAIL: server did not start on port $PORT (see tools/out/server.log)"; exit 2; fi
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    SERVER_PID=""  # ours exited (port taken meanwhile): someone else serves it, leave that one alone
+    echo "server: another server answered on port $PORT; reusing it (left running)"
+  else
+    echo "server: started for this run (stopped at the end)"
+  fi
 fi
 
 PROFILE="$OUT/profile"

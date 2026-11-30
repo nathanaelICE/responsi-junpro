@@ -28,7 +28,7 @@ returns the AFG, circuit, probes and scope to the factory state (the checklist i
   (Phase Sync, Page Down → Preset). Load 50Ω doubles the open-circuit output (matched-load assumption).
 - **Bench strip**: circuit type with schematic, kit component pickers (E12 100 Ω-1 MΩ; 1.2 nF-10 µF),
   LM741 supply rails (±5 V for the exam; try low rails to see clipping), inductor load (L and its
-  winding resistance r; 5.6 µH is the kit inductor), and for each scope probe the node it is clipped to
+  winding resistance r; 5.6 µH with r 0.5 Ω is the kit Unit 4 inductor preset), and for each scope probe the node it is clipped to
   and its body x1/x10 switch. Only nominal values are shown; parts carry hidden tolerances.
 - **Scope (DCS-1102B)**: knobs turn with the mouse wheel (Shift = ×10), by click-dragging, or with the
   small ‹ › buttons; clicking a POSITION or LEVEL knob pushes it (to zero).

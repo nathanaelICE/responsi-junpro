@@ -153,6 +153,9 @@ body.drawer-open .layout { margin-right: var(--drawer-w); }
 .sc-grat { position: relative; width: 600px; height: 480px; margin: 4px; }
 .sc-grat canvas { width: 600px; height: 480px; display: block; }
 .sc-cursor { position: absolute; left: 24px; top: 8px; margin: 0; padding: 4px 8px; background: #000c; border: 1px solid #555; font: 12px/1.35 Consolas, monospace; color: #f0d070; white-space: pre; }
+.sc-cursor .csrc { font-weight: bold; }
+.sc-cursor .csrc.ch1 { color: var(--ch1); } .sc-cursor .csrc.ch2 { color: var(--ch2); }
+.sc-cursor.src2 { border-color: var(--ch2); } .sc-cursor.src1 { border-color: #8a7a2a; }
 .sc-freq { position: absolute; right: 6px; bottom: 4px; background: #000c; padding: 1px 6px; border: 1px solid #555; color: #ddd; }
 .sc-freq:empty { display: none; }
 .sc-msg { position: absolute; left: 50%; top: 45%; transform: translateX(-50%); background: #2a2f36ee; border: 1px solid #888; padding: 6px 14px; border-radius: 3px; color: #fff; white-space: nowrap; }

@@ -1,8 +1,10 @@
-// Rotary knob: mouse wheel (one detent per notch, Shift = ×10), click-drag (right/up = clockwise),
+// Rotary knob: mouse wheel (one detent per notch; touchpad scrolling accumulates, ~100 px per detent;
+// Shift = ×10), click-drag (right/up = clockwise),
 // click without dragging = push (e.g. PUSH TO ZERO), small ‹ › buttons for single steps,
 // and Left/Right/Up/Down keys when focused. onTurn(steps) gets +n for clockwise.
 
 const DRAG_PX = 10;
+const WHEEL_PX = 100;
 
 export function makeKnob({ name, label, sub = '', size = 'm', onTurn, onPush, title = '' }) {
   const wrap = document.createElement('div');
@@ -23,10 +25,24 @@ export function makeKnob({ name, label, sub = '', size = 'm', onTurn, onPush, ti
     onTurn(n);
   };
 
+  // Wheel: a mouse notch (Chrome/Edge report wheelDelta in multiples of 120) is one detent; anything
+  // else (precision touchpad: many small pixel deltas) accumulates, one detent per WHEEL_PX.
+  // Up / away = clockwise. Shift = ×10 (browsers turn Shift+wheel into deltaX, so use either axis).
+  let wheelAcc = 0;
   knob.addEventListener('wheel', e => {
     e.preventDefault();
-    const dir = e.deltaY < 0 || e.deltaX > 0 ? 1 : -1;
-    turn(dir * (e.shiftKey ? 10 : 1));
+    const scale = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+    const d = -(e.deltaY !== 0 ? e.deltaY : e.deltaX) * scale; // + = clockwise
+    const wd = e.wheelDeltaY || e.wheelDeltaX || 0;
+    let n;
+    if (wd !== 0 && wd % 120 === 0) { n = Math.sign(d || wd) * Math.abs(wd / 120); wheelAcc = 0; }
+    else {
+      if (Math.sign(d) !== Math.sign(wheelAcc)) wheelAcc = 0; // direction change: start over
+      wheelAcc += d;
+      n = Math.trunc(wheelAcc / WHEEL_PX);
+      wheelAcc -= n * WHEEL_PX;
+    }
+    if (n) turn(n * (e.shiftKey ? 10 : 1));
   }, { passive: false });
 
   knob.addEventListener('pointerdown', e => {

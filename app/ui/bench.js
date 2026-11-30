@@ -22,7 +22,8 @@ const NODE_LABEL = {
   gnd: 'GND / not connected',
 };
 const RAIL_PRESETS = [[5, -5], [12, -12], [2.5, -2.5], [5, 0]];
-const L_PRESETS = [[5.6e-6, '5.6 µH (kit)'], [10e-3, '10 mH']];
+// [L (H), winding r (Ω), label]. 5.6 µH per the lead (kit Unit 4); r = 0.5 Ω is a guess for such a small part.
+const L_PRESETS = [[5.6e-6, 0.5, '5.6 µH (kit Unit 4)'], [10e-3, 25, '10 mH']];
 
 // ---------------------------------------------------------------- schematic primitives
 const ln = (pts, cls = '') => `<polyline class="w ${cls}" points="${pts.map(p => p.join(',')).join(' ')}"/>`;
@@ -139,6 +140,7 @@ function probeTags(nodes, probes) {
       s += `<g class="ptag ch${i + 1}"><text x="${470}" y="${150 + i * 14}" text-anchor="end">CH${i + 1} probe on AFG CH2 (x${p.sw})</text></g>`;
       return;
     }
+    if (!nodes[p.node]) return;
     const [x, y] = nodes[p.node];
     const k = used[`${x},${y}`] = (used[`${x},${y}`] ?? 0) + 1;
     const ty = y - 26 - (k - 1) * 16;
@@ -169,7 +171,7 @@ export function mountBench(root, { store, act }) {
         <fieldset class="load"><legend><label><input type="checkbox" data-ctl="load-on"> Inductor load on vout</label></legend>
           <label>L <input type="number" min="0" step="any" data-ctl="L"> <select data-ctl="L-unit"><option value="1e-6">µH</option><option value="1e-3">mH</option><option value="1">H</option></select></label>
           <label>r <input type="number" min="0" step="any" data-ctl="r"> Ω</label>
-          <div class="presets">${L_PRESETS.map(([v, t]) => `<button data-lpreset="${v}">${t}</button>`).join('')}</div>
+          <div class="presets">${L_PRESETS.map(([v, r, t]) => `<button data-lpreset="${v},${r}" title="L ${partLabel(v, 'H')}, r ${r} Ω">${t}</button>`).join('')}</div>
         </fieldset>
         <fieldset class="probes"><legend>Scope probes</legend>
           ${[0, 1].map(i => `<div class="probe-row ch${i + 1}"><span class="ptitle">CH${i + 1} probe</span>
@@ -193,7 +195,9 @@ export function mountBench(root, { store, act }) {
   $('[data-ctl=L]').addEventListener('change', e => { const v = Number(e.target.value); if (v > 0) setLoad({ L: v * Number(lUnit.value) }); });
   lUnit.addEventListener('change', () => { const v = Number($('[data-ctl=L]').value); if (v > 0) setLoad({ L: v * Number(lUnit.value) }); });
   $('[data-ctl=r]').addEventListener('change', e => { const v = Number(e.target.value); if (v >= 0) setLoad({ r: v }); });
-  for (const b of root.querySelectorAll('[data-lpreset]')) b.addEventListener('click', () => setLoad({ L: Number(b.dataset.lpreset) }));
+  for (const b of root.querySelectorAll('[data-lpreset]')) {
+    b.addEventListener('click', () => { const [L, r] = b.dataset.lpreset.split(',').map(Number); setLoad({ L, r }); });
+  }
 
   const setProbe = (i, patch) => act(b => ({ ...b, probes: b.probes.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
   for (const i of [0, 1]) {

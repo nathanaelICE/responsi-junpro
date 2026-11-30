@@ -38,14 +38,27 @@ function act(fn) {
     });
   } catch (e) {
     console.error(e);
+    notify(`Error: ${e.message}`);
   }
+}
+/** On-screen message (the scope's message box; falls back to an alert before the panels exist). */
+let say = null; // set once the scope panel is mounted
+function notify(text) {
+  if (say) say(text);
+  else alert(text);
 }
 
 const ctx = { store, act };
 const afg = mountAfg(document.getElementById('afg'), ctx);
 const bench = mountBench(document.getElementById('bench'), ctx);
 const scope = mountScope(document.getElementById('scope'), ctx);
-const renderAll = () => { afg.render(); bench.render(); scope.render(); };
+say = scope.say;
+// each panel renders on its own, so one failing panel cannot freeze the others
+const renderAll = () => {
+  for (const panel of [afg, bench, scope]) {
+    try { panel.render(); } catch (e) { console.error(e); notify(`Display error: ${e.message}`); }
+  }
+};
 store.subscribe(renderAll);
 renderAll();
 
