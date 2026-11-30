@@ -526,31 +526,35 @@ function c4Items(bench, answers) {
   }
   // Compare with what the bench shows at the AFG's current frequency. When the op-amp clips or
   // current-limits there, the linear transfer does not describe the screen: use the engine's
-  // large-signal truth when it has one, else accept and say why.
+  // large-signal truth (scope Pk-Pk ratio / edge Phase measurement, or the fundamental; either is
+  // accepted) when it has one, else accept and say why.
   const fl = flagsAt(bench);
   const distorted = fl.clipped || fl.currentLimited;
   const large = distorted && typeof E.truthLargeSignal === 'function' ? E.truthLargeSignal(bench, f) : null;
-  const H = large ? { mag: large.gain, phaseDeg: large.phaseDeg } : E.truthTransfer(bench, f);
+  const lin = large ? null : E.truthTransfer(bench, f);
+  const fin = v => typeof v === 'number' && Number.isFinite(v);
+  const mags = (large ? [large.ppRatio, large.gain] : [lin.mag]).filter(fin);
+  const phases = (large ? [large.edgePhaseDeg, large.phaseDeg] : [lin.phaseDeg]).filter(fin);
   const lenient = distorted && !large;
-  const where = large ? "at the AFG's current frequency (output distorted by the op-amp limit; compared with the fundamental)" : "at the AFG's current frequency";
+  const where = large ? "at the AFG's current frequency (output distorted by the op-amp limit; compared with the scope's Pk-Pk ratio / Phase measurement and with the fundamental)" : "at the AFG's current frequency";
   const g = num(answers, 'g10', 'vout/vin');
   if (g.err) out.push(item('4g', '4. vout/vin', false, g.err));
-  else if (lenient) out.push(item('4g', '4. vout/vin', true, 'Accepted without comparing: the op-amp output is clipped or current-limited here, so a linear ratio is not well defined'));
-  else if (near(Math.abs(g.v), H.mag, TOL.c4MagRel)) out.push(item('4g', '4. vout/vin', true, `Within ${TOL.c4MagRel * 100}% ${where}`));
-  else if (g.v < 0 && near(10 ** (g.v / 20), H.mag, TOL.c4MagRel)) out.push(item('4g', '4. vout/vin', false, 'That looks like dB; the sheet asks for the ratio vout/vin'));
-  else out.push(item('4g', '4. vout/vin', false, `${offBy(Math.abs(g.v), H.mag)} ${where} (tolerance ${TOL.c4MagRel * 100}%)`));
+  else if (lenient || !mags.length) out.push(item('4g', '4. vout/vin', true, 'Accepted without comparing: the op-amp output is clipped or current-limited here, so a linear ratio is not well defined'));
+  else if (mags.some(m => near(Math.abs(g.v), m, TOL.c4MagRel))) out.push(item('4g', '4. vout/vin', true, `Within ${TOL.c4MagRel * 100}% ${where}`));
+  else if (g.v < 0 && mags.some(m => near(10 ** (g.v / 20), m, TOL.c4MagRel))) out.push(item('4g', '4. vout/vin', false, 'That looks like dB; the sheet asks for the ratio vout/vin'));
+  else out.push(item('4g', '4. vout/vin', false, `${offBy(Math.abs(g.v), mags[0])} ${where} (tolerance ${TOL.c4MagRel * 100}%)`));
 
   const p = num(answers, 'ph10', 'the phase');
   const lbl = '4. Beda phase vo terhadap vi';
   if (p.err) out.push(item('4p', lbl, false, p.err));
-  else if (lenient || H.phaseDeg === null) out.push(item('4p', lbl, true, 'Accepted without comparing: the op-amp output is clipped or current-limited here'));
+  else if (lenient || !phases.length) out.push(item('4p', lbl, true, 'Accepted without comparing: the op-amp output is clipped or current-limited here'));
   else {
-    const d = Math.abs(E.wrapDeg(p.v - H.phaseDeg));
-    const dFlip = Math.abs(E.wrapDeg(-p.v - H.phaseDeg));
-    if (d <= TOL.c4DegAbs) out.push(item('4p', lbl, true, `Within ${TOL.c4DegAbs}° ${where}`));
-    else if (dFlip <= TOL.c4DegAbs) out.push(item('4p', lbl, true, `Accepted with the sign flipped: by the electrical convention the phase is ${H.phaseDeg < 0 ? 'negative (vo lags vi)' : 'positive (vo leads vi)'}`));
+    const hit = phases.find(t => Math.abs(E.wrapDeg(p.v - t)) <= TOL.c4DegAbs);
+    const flip = phases.find(t => Math.abs(E.wrapDeg(-p.v - t)) <= TOL.c4DegAbs);
+    if (hit !== undefined) out.push(item('4p', lbl, true, `Within ${TOL.c4DegAbs}° ${where}`));
+    else if (flip !== undefined) out.push(item('4p', lbl, true, `Accepted with the sign flipped: by the electrical convention the phase is ${flip < 0 ? 'negative (vo lags vi)' : 'positive (vo leads vi)'}`));
     else {
-      const e = E.wrapDeg(p.v - H.phaseDeg);
+      const e = E.wrapDeg(p.v - phases[0]);
       out.push(item('4p', lbl, false, `About ${Math.round(Math.abs(e))}° too ${e > 0 ? 'high (too much lead)' : 'low (too much lag)'} ${where} (tolerance ${TOL.c4DegAbs}°)`));
     }
   }

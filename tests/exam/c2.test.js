@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { check, E, benchC1, load, afg, id, byId, allOk, failsWith } from './helpers.js';
+import { check, E, benchC1, benchInput, withParts, load, afg, id, byId, allOk, failsWith } from './helpers.js';
 
 const C1ANS = { wc3: '20000', K3: '0,5' };
 /** Active divider with a 10 mH / 1 kΩ load (op-amp not current-limited), AFG at 10·fc4. */
@@ -48,4 +48,20 @@ test('C2 with the default 25 Ω inductor: op-amp current-limited, ωc4/K4 accept
   const it = byId(check('C2', b, { ...C1ANS, wc4: '21000', K4: '0,4' }), '2a');
   assert.equal(it.ok, true);
   assert.match(it.reason, /current-limited/);
+});
+
+test('C4 with a current-limited output compares with the scope Pk-Pk ratio / edge phase, not the linear values', () => {
+  // follower driving 10 mH / 25 Ω at 100 Hz: the op-amp current-limits (engine: Pk-Pk ratio ≈ 0.36, edge phase ≈ +36°)
+  let b = load(withParts(benchInput(), 'active_buffer', { R1: 10000, C: 10e-9 }), 10e-3, 25);
+  b = afg(b, 0, { freq: 100 });
+  const L = E.truthLargeSignal(b), lin = E.truthTransfer(b, 100);
+  assert.ok(L.currentLimited);
+  const ans = { wc4: '62,8', g10: id(L.ppRatio), ph10: id(L.edgePhaseDeg) };
+  const ok = check('C4', b, ans);
+  assert.equal(byId(ok, '4g').ok, true);
+  assert.equal(byId(ok, '4p').ok, true);
+  // the linear (small-signal) answers do not describe the distorted screen
+  const bad = check('C4', b, { ...ans, g10: id(lin.mag), ph10: id(L.edgePhaseDeg + 30) });
+  failsWith(bad, '4g', /too high by about \d+% .*distorted/);
+  failsWith(bad, '4p', /About 30° too high/);
 });
