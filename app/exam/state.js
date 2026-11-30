@@ -1,0 +1,78 @@
+// The checklist's slice of app state (`state.exam`): pure, JSON-serialisable helpers.
+//
+// exam = {
+//   paper: 'A1',               // paper shown in the drawer
+//   answers: { wc1: '…', … },  // typed text per field key (one flat object for all papers)
+//   signed: { A1: { a: true } },// paraf: items that have ticked at least once (kept like an assistant's signature)
+//   unlockAll: false,          // "buka semua": ignore the gating
+// }
+
+import * as E from '../engine/index.js';
+import { PAPER_IDS } from './papers.js';
+import { check, paperIdOf } from './checks.js';
+
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Fill defaults; tolerates `{}`, `undefined` and junk from an old localStorage. */
+export function normalizeExam(exam) {
+  const e = isObj(exam) ? exam : {};
+  const answers = {};
+  if (isObj(e.answers)) for (const [k, v] of Object.entries(e.answers)) if (typeof v === 'string') answers[k] = v;
+  const signed = {};
+  if (isObj(e.signed)) {
+    for (const [p, items] of Object.entries(e.signed)) {
+      if (PAPER_IDS.includes(p) && isObj(items)) signed[p] = Object.fromEntries(Object.keys(items).filter(k => items[k] === true).map(k => [k, true]));
+    }
+  }
+  return {
+    paper: PAPER_IDS.includes(paperIdOf(e.paper)) ? paperIdOf(e.paper) : PAPER_IDS[0],
+    answers, signed, unlockAll: e.unlockAll === true,
+  };
+}
+
+/** Item ids of a paper (the list's shape does not depend on the bench, so a default bench is enough). */
+const IDS = new Map();
+export function itemIds(paperId) {
+  if (!IDS.has(paperId)) IDS.set(paperId, check(paperId, E.defaultBench(() => 0.5), {}).map(it => it.id));
+  return IDS.get(paperId);
+}
+
+/** A paper is complete when every one of its items has been signed (paraf). */
+export const isComplete = (exam, paperId) => {
+  const s = exam.signed[paperId] ?? {};
+  return itemIds(paperId).every(id => s[id]);
+};
+
+/** Unlocked: "buka semua", or every earlier paper complete. */
+export function isUnlocked(exam, paperId) {
+  if (exam.unlockAll) return true;
+  const i = PAPER_IDS.indexOf(paperId);
+  return PAPER_IDS.slice(0, i).every(p => isComplete(exam, p));
+}
+
+/** Add paraf for items that are ok now. Returns the same object when nothing new. */
+export function latch(exam, paperId, items) {
+  const s = exam.signed[paperId] ?? {};
+  const fresh = items.filter(it => it.ok && !s[it.id] && it.id !== 'error');
+  if (!fresh.length) return exam;
+  return { ...exam, signed: { ...exam.signed, [paperId]: { ...s, ...Object.fromEntries(fresh.map(it => [it.id, true])) } } };
+}
+
+export const setAnswer = (exam, key, value) => ({ ...exam, answers: { ...exam.answers, [key]: String(value) } });
+export const setPaper = (exam, paperId) => ({ ...exam, paper: paperIdOf(paperId) ?? exam.paper });
+export const setUnlockAll = (exam, on) => ({ ...exam, unlockAll: !!on });
+export const clearSigned = (exam, paperId) => {
+  const signed = { ...exam.signed };
+  delete signed[paperId];
+  return { ...exam, signed };
+};
+
+/**
+ * "New kit": redraw every component's hidden actual value, and drop the paraf of the B and C
+ * papers (their measured numbers belonged to the old parts). Typed answers are kept.
+ */
+export function newKit(state, rnd = Math.random) {
+  const exam = normalizeExam(state.exam);
+  const signed = Object.fromEntries(Object.entries(exam.signed).filter(([p]) => p.startsWith('A')));
+  return { ...state, bench: E.redrawKit(state.bench, rnd), exam: { ...exam, signed } };
+}

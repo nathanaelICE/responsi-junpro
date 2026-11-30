@@ -1,0 +1,45 @@
+/* Checklist drawer contents (task M3). The page positions the <aside id="checklist">. */
+.xl { font: 13px/1.4 system-ui, "Segoe UI", sans-serif; color: #1d2330; background: #f6f4ee; border-radius: 6px; padding: 10px 12px;
+  box-sizing: border-box; min-height: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.xl *, .xl *::before, .xl *::after { box-sizing: border-box; }
+.xl h2 { font-size: 15px; margin: 0; }
+.xl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.xl-tools { display: flex; align-items: center; gap: 8px; }
+.xl-unlock { font-size: 12px; color: #4a5263; cursor: pointer; user-select: none; }
+.xl-btn { font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid #9aa3b5; border-radius: 4px; background: #f4f6fa; color: inherit; cursor: pointer; }
+.xl-btn:hover { background: #e6eaf2; }
+.xl-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.xl-tab { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #b8bfcc; border-radius: 12px; background: #fff; color: inherit; cursor: pointer; }
+.xl-tab.xl-done { background: #e3f4e6; border-color: #6bb27a; }
+.xl-tab.xl-done::after { content: " ✓"; color: #2f7d42; }
+.xl-tab.xl-lockedtab { color: #8b93a3; border-style: dashed; }
+.xl-tab.xl-current { outline: 2px solid #3b6fd8; outline-offset: 0; font-weight: 600; }
+.xl-paper { display: flex; flex-direction: column; gap: 6px; }
+.xl-section { font-size: 13px; margin: 4px 0 0; }
+.xl-meta { font-size: 11px; color: #636b7c; }
+.xl-given { margin: 0; font-style: italic; }
+.xl-tugas { background: #fafbfd; border: 1px solid #dfe3ea; border-radius: 4px; padding: 6px 8px; }
+.xl-tugas p { margin: 0 0 3px; }
+.xl-tugas p:last-child { margin-bottom: 0; }
+.xl-note { margin: 0; font-size: 12px; color: #5a4a12; background: #fff7dc; border-radius: 4px; padding: 4px 8px; }
+.xl-fields { display: grid; gap: 6px; }
+.xl-field { display: grid; grid-template-columns: minmax(120px, 42%) 1fr; gap: 2px 8px; align-items: center; }
+.xl-flabel { font-weight: 600; font-size: 12px; }
+.xl-field input, .xl-field textarea { font: inherit; padding: 3px 6px; border: 1px solid #aeb6c5; border-radius: 3px; min-width: 0; resize: vertical; }
+.xl-field input:focus, .xl-field textarea:focus { outline: 2px solid #3b6fd8; outline-offset: -1px; }
+.xl-hint { grid-column: 2; font-size: 11px; color: #6b7384; }
+.xl-paraf { margin: 4px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #4a5263; }
+.xl-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.xl-item { display: flex; gap: 6px; align-items: flex-start; padding: 3px 6px; border-radius: 4px; }
+.xl-mark { flex: 0 0 1.2em; font-weight: 700; text-align: center; }
+.xl-ok { background: #e7f6ea; } .xl-ok .xl-mark { color: #23803a; }
+.xl-signed { background: #f0f5f1; } .xl-signed .xl-mark { color: #7fae8a; }
+.xl-bad { background: #fdf0ef; } .xl-bad .xl-mark { color: #c23b2e; }
+.xl-itext { display: flex; flex-direction: column; min-width: 0; }
+.xl-ilabel { font-weight: 600; }
+.xl-tag { align-self: flex-start; font-size: 10px; padding: 0 5px; border-radius: 8px; background: #cfe5d4; color: #2f6b3e; }
+.xl-reason { font-size: 12px; color: #4a5263; overflow-wrap: anywhere; }
+.xl-status { margin: 2px 0 0; font-size: 12px; color: #4a5263; }
+.xl-status.xl-complete { color: #23803a; font-weight: 600; }
+.xl-locked { margin: 4px 0; padding: 6px 8px; background: #eef0f4; border-radius: 4px; color: #4a5263; }
+.xl-foot { display: flex; justify-content: space-between; gap: 8px; }
