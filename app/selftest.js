@@ -1,0 +1,183 @@
+// Headless self-test (index.html?selftest). Drives the real panel controls (key clicks, knob
+// wheel events, bench switches) through last year's sheet items A1-A4 and checks the scope
+// status line, measurements and cursor readouts. Prints SELFTEST PASS / SELFTEST FAIL into
+// #selftest-out and document.title. Never touches the user's saved bench (main.js skips
+// localStorage when ?selftest is in the URL).
+
+function mulberry32(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const norm = s => s.replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+const near = (x, want, tol) => x !== null && x !== undefined && Math.abs(x - want) <= tol;
+
+export async function run(T) {
+  const { store, E } = T;
+  const log = [];
+  let failed = 0;
+  const check = (name, ok, detail = '') => {
+    if (!ok) failed++;
+    log.push(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
+  };
+  const el = sel => { const e = document.querySelector(sel); if (!e) throw new Error(`missing element ${sel}`); return e; };
+  const key = name => el(`[data-key="${name}"]`).click();
+  const soft = (panel, label) => {
+    const btns = [...document.querySelectorAll(`#${panel} button.soft`)];
+    const b = btns.find(x => { const t = x.querySelector('.t'); return t && norm(t.innerHTML) === label; });
+    if (!b) throw new Error(`${panel}: soft key "${label}" not shown (shown: ${btns.map(x => norm(x.querySelector('.t')?.innerHTML ?? '')).filter(Boolean).join(' | ')})`);
+    if (b.disabled) throw new Error(`${panel}: soft key "${label}" is disabled`);
+    b.click();
+  };
+  const turn = (knob, n, coarse = false) => {
+    const k = el(`[data-knob="${knob}"]`);
+    for (let i = 0; i < Math.abs(n); i++) {
+      k.dispatchEvent(new WheelEvent('wheel', { deltaY: n > 0 ? -100 : 100, shiftKey: coarse, bubbles: true, cancelable: true }));
+    }
+  };
+  const typeNum = s => { for (const c of s) key(`afg.num.${c === '-' ? '+/-' : c}`); };
+  const afgEnter = (param, num, unit) => { soft('afg', param); typeNum(num); soft('afg', unit); };
+  const screen = () => {
+    T.scope.drawNow();
+    return {
+      ch: el('#sc-st-ch').textContent.replace(/\s+/g, ' ').trim(),
+      h: el('#sc-st-h').textContent,
+      trig: el('#sc-st-trig').textContent.replace(/\s+/g, ' ').trim(),
+      status: el('#sc-trigstat').textContent,
+      freq: el('#sc-freq').textContent,
+      cursor: el('#sc-cursor').textContent,
+      meas: el('#sc-meas').textContent,
+    };
+  };
+  const acqNow = () => { const b = store.get().bench; return E.acquire(b, { nodes: E.nodeSignals(b).nodes, rnd: mulberry32(7) }); };
+  const meas = (kind, src = 0) => E.measureTrace(acqNow(), kind, src, 1 - src).value;
+  const readout = () => E.cursorReadout(store.get().bench, acqNow());
+
+  try {
+    // fresh, seeded bench
+    store.update(s => ({ ...s, bench: E.defaultBench(mulberry32(12345)) }));
+    T.afg.reset();
+    T.scope.reset();
+
+    // ---- A1: AFG CH1 = 1.5 + 2 sin(2000πt): Sine, 1 kHz, 4 Vpp, offset 1.5 V, phase 0°, output on, HighZ
+    key('afg.wave'); soft('afg', 'Sine');
+    afgEnter('Freq', '1', 'kHz');
+    afgEnter('Amp', '4', 'Vpp');
+    afgEnter('Offset', '1.5', 'V');
+    afgEnter('Phase', '0', '°');
+    key('afg.ch1');
+    const c1 = store.get().bench.afg.ch[0];
+    check('A1 AFG CH1 settings', c1.wave === 'sine' && c1.freq === 1000 && c1.amp === 4 && c1.offset === 1.5 && c1.phase === 0 && c1.on && c1.load === 'highz',
+      JSON.stringify(c1));
+    check('A1 AFG screen shows Freq 1.000,000,00 kHz', el('#afg .afg-params').textContent.includes('1.000,000,00 kHz'), el('#afg .afg-params').textContent);
+    check('A1 CH1 key lit', el('[data-key="afg.ch1"]').classList.contains('lit'));
+
+    // ---- A2: scope CH1 on the AFG node, DC, 2 V/div, steady; cursors on max/min and one period
+    turn('scope.vdiv1', -4); // 100 mV → 2 V
+    turn('scope.tdiv', -4); // 10 µs → 200 µs
+    let s = screen();
+    check('A2 status line "1 == 2V"', s.ch === '1 == 2V', s.ch);
+    check('A2 horizontal "200µs H 0.000s"', s.h === '200µs H 0.000s', s.h);
+    check("A2 trigger status Trig'd", s.status === "Trig'd", s.status);
+    check('A2 trigger readout "1 ↑ 0.00V DC"', s.trig === '1 ↑ 0.00V DC', s.trig);
+    check('A2 frequency readout "F 1000.00Hz"', s.freq === 'F 1000.00Hz', s.freq);
+    key('scope.measure'); soft('scope', 'Add Measurement');
+    for (const item of ['Max', 'Min', 'Pk-Pk']) { soft('scope', 'V/I'); el(`#scope .sc-popup [data-item="${item}"]`).click(); }
+    soft('scope', 'Time'); turn('scope.variable', 1); key('scope.select'); // Frequency → Period
+    s = screen();
+    check('A2 Max 3.50V / Min −500mV / Pk-Pk 4.00V / Period 1.000ms in the strip',
+      ['Max 3.50V', 'Min −500mV', 'Pk-Pk 4.00V', 'Period 1.000ms'].every(t => s.meas.includes(t)), s.meas);
+    key('scope.cursor'); key('scope.cursor'); // once → H, twice → V
+    check('A2 Cursor key twice → V Cursor', store.get().bench.scope.cursor.mode === 'v');
+    turn('scope.variable', -1, true); turn('scope.variable', -2); // cursor 1: 2 → 1.76 div
+    soft('scope', 'V Cursor'); // select cursor 2
+    turn('scope.variable', 8, true); turn('scope.variable', 7); // cursor 2: −2 → −0.26 div
+    let r = readout();
+    s = screen();
+    check('A2 V cursors on max/min (3.5 V, −0.5 V, Δ within 5 %)',
+      near(r.volts[0], 3.5, 0.1) && near(r.volts[1], -0.5, 0.1) && near(Math.abs(r.dv), 4, 0.2), `${r.volts.map(v => v.toFixed(3))} Δ${r.dv.toFixed(3)}`);
+    check('A2 V cursor readout box', s.cursor.includes('① 3.52V') && s.cursor.includes('② −520mV') && s.cursor.includes('Δ−4.04V'), JSON.stringify(s.cursor));
+    soft('scope', 'H Cursor');
+    turn('scope.variable', 5, true); // cursor 2: 7 → 8 div = one period at 200 µs/div
+    r = readout();
+    s = screen();
+    check('A2 H cursors one period apart (Δt 1 ms)', r.mode === 'h' && near(r.dt, 1e-3, 1e-6), `${r.dt}`);
+    check('A2 H cursor readout box shows Δ1.00ms', s.cursor.includes('Δ1.00ms'), JSON.stringify(s.cursor));
+
+    // ---- A3: (a) AC coupling, x1, 2 V/div  (b) probe switch x10, 200 mV/div
+    key('scope.ch1'); soft('scope', 'Coupling');
+    s = screen();
+    check('A3a status line "1 ~ 2V"', s.ch === '1 ~ 2V', s.ch);
+    check('A3a AC coupling centres the trace (Max ≈ +2 V)', near(meas('Max'), 2, 0.05), `${meas('Max')}`);
+    key('bench.sw0');
+    turn('scope.vdiv1', 3); // 2 V → 200 mV
+    s = screen();
+    check('A3b status line "1 ~ 200mV"', s.ch === '1 ~ 200mV', s.ch);
+    check('A3b x10 switch with 1X setting reads one tenth (Pk-Pk ≈ 0.4 V)', near(meas('Pk-Pk'), 0.4, 0.01), `${meas('Pk-Pk')}`);
+    check('A3b probe tag on the schematic shows x10', el('#bench .schem').textContent.includes('CH1 x10'));
+
+    // ---- A4: CH2 = 1.5 + 2 cos(2000πt + π/2) → phase 180°, Phase Sync, both channels, H unit °
+    key('bench.sw0');
+    soft('scope', 'Coupling'); soft('scope', 'Coupling'); // AC → GND → DC
+    turn('scope.vdiv1', -3);
+    key('afg.ch2');
+    key('afg.wave'); soft('afg', 'Sine');
+    afgEnter('Freq', '1', 'kHz');
+    afgEnter('Amp', '4', 'Vpp');
+    afgEnter('Offset', '1.5', 'V');
+    afgEnter('Phase', '180', '°');
+    key('afg.utility'); soft('afg', 'System'); soft('afg', 'Phase Sync');
+    const afg = store.get().bench.afg;
+    check('A4 AFG CH2 set (sine 1 kHz 4 Vpp 1.5 V 180°, on) and Phase Sync = Sync',
+      afg.ch[1].on && afg.ch[1].freq === 1000 && afg.ch[1].amp === 4 && afg.ch[1].offset === 1.5 && afg.ch[1].phase === 180 && afg.phaseSync === 'sync',
+      JSON.stringify({ ch2: afg.ch[1], sync: afg.phaseSync }));
+    key('scope.ch2');
+    turn('scope.vdiv2', -4);
+    s = screen();
+    check('A4 status line "1 == 2V 2 == 2V"', s.ch === '1 == 2V 2 == 2V', s.ch);
+    key('scope.measure'); soft('scope', 'Add Measurement'); soft('scope', 'Delay'); key('scope.select');
+    const ph = meas('Phase');
+    check('A4 Phase measurement CH1→CH2 ≈ 180°', near(Math.abs(ph), 180, 2), `${ph}`);
+    key('scope.cursor'); // reopens the menu, cursors stay H
+    soft('scope', 'H Unit'); soft('scope', 'H Unit'); soft('scope', 'H Unit');
+    check('A4 H Unit = °', store.get().bench.scope.cursor.hUnit === 'deg');
+    soft('scope', 'Set Cursor Positions As 100%');
+    const ref = store.get().bench.scope.cursor.ref.h;
+    check('A4 100 % reference = one period', ref && near(ref[1] - ref[0], 1e-3, 1e-6), JSON.stringify(ref));
+    for (let k = 0; k < 3 && store.get().bench.scope.cursor.sel !== '2'; k++) soft('scope', 'H Cursor');
+    turn('scope.variable', -12, true); turn('scope.variable', -5); // cursor 2: 8 → 5.5 div
+    r = readout();
+    s = screen();
+    check('A4 cursors read 180° ± 10°', r.reading && near(Math.abs(r.reading.delta), 180, 10), `${r.reading?.delta}`);
+    check('A4 cursor readout box shows Δ180.0°', s.cursor.includes('Δ180.0°'), JSON.stringify(s.cursor));
+    check("A4 still Trig'd", s.status === "Trig'd", s.status);
+
+    // ---- Run/Stop and Single
+    key('scope.runstop');
+    s = screen();
+    check('Run/Stop → Stop', s.status === 'Stop' && el('[data-key="scope.runstop"]').classList.contains('stop'), s.status);
+    key('scope.runstop');
+    key('scope.single');
+    s = screen();
+    check('Single completes at once on a running signal (Stop)', s.status === 'Stop', s.status);
+    key('scope.runstop');
+  } catch (e) {
+    failed++;
+    log.push(`FAIL exception: ${e.message}`);
+    console.error(e);
+  }
+
+  const verdict = failed ? `SELFTEST FAIL (${failed} failed)` : 'SELFTEST PASS';
+  log.push(verdict);
+  const out = document.createElement('pre');
+  out.id = 'selftest-out';
+  out.className = failed ? 'fail' : 'pass';
+  out.textContent = log.join('\n');
+  document.body.appendChild(out);
+  document.title = verdict;
+  console.log(log.join('\n'));
+  return { failed, log };
+}
