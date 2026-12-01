@@ -235,4 +235,159 @@ cek: $\sqrt{f_Lf_H}=8.76$\,k $=f_0$, tapi $\frac{f_L+f_H}{2}=25.7$\,k $\neq f_0$
 \end{itemize}
 \end{tcolorbox}
 }
+
+% ================================================================ PAGE 3
+% Practice problems in checkoff-sheet style, each with a worked answer.
+% Every number checked with a Python script (exact formulas, then rounded).
+\newpage
+\newgeometry{margin=8mm,top=7mm,bottom=7mm}
+\newcommand{\soal}[1]{\textit{#1}\par\vspace{1pt}}
+\newcommand{\jwb}{$\blacktriangleright$\,}
+\begin{center}
+{\large\bfseries LATIHAN --- soal yang mungkin keluar} \\[1pt]
+{\small (soal \emph{italic}, jawab: rumus $\to$ substitusi $\to$ hasil + satuan)}
+\end{center}
+\vspace{-4pt}
+\begin{multicols}{2}
+
+{\bfseries A. Dari modul (soal contoh)}
+
+% ---------------------------------------------------------------- P1
+\begin{rbox}{P1. LD3 Tugas 1.1.1--1.1.4: RC 1\,k$\Omega$, 100\,$\mu$F, out di C}
+\soal{Cari $f_c$ dan beda fase. Lalu atenuasi \& fase di $f_c$, $\tfrac12f_c$, $2f_c$ ($V_{in}=2$\,Vpp).}
+\jwb $f_c=\dfrac{1}{2\pi RC}=\dfrac{1}{2\pi(10^3)(10^{-4})}=\boldsymbol{1.59}$\,\textbf{Hz}\quad ($\tau=0.1$\,s)\\[1pt]
+\jwb $|H|=\dfrac{1}{\sqrt{1+(f/f_c)^2}}$,\; $\varphi=-\arctan\dfrac{f}{f_c}$ ($V_C$ \emph{lag} $V_{in}$)\\[1pt]
+\begin{tabular}{@{}l|cccc@{}}
+$f$ & $|H|$ & $V_{out}$ & dB & $\varphi$ (osc)\\\hline
+$\tfrac12f_c=0.80$\,Hz & 0.894 & 1.79\,Vpp & $-0.97$ & $-26.6^\circ$\\
+$f_c=1.59$\,Hz & 0.707 & 1.41\,Vpp & $-3.01$ & $-45^\circ$\\
+$2f_c=3.18$\,Hz & 0.447 & 0.89\,Vpp & $-6.99$ & $-63.4^\circ$
+\end{tabular}
+\begin{itemize}
+\item Awas: rumus modul $\tan\theta=-X_C/R$ = sudut $V_{in}$ thd $I$ ($-63.4^\circ$ di $\tfrac12f_c$, $-26.6^\circ$ di $2f_c$); yang tampil di osc = $V_C$ thd $V_{in}$ = tabel. Di $f_c$ sama: $45^\circ$.
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- P2
+\begin{rbox}{P2. LD3 Tugas 2.1.1: RLC seri 1\,k$\Omega$, 3.3\,mH, 100\,nF, out di R}
+\soal{Cari $f_0$, $f_L$, $f_H$, BW, $Q$ dan beda fase di $f_L$ secara analitis.}
+\jwb $\omega_0=\dfrac{1}{\sqrt{LC}}=\dfrac{1}{\sqrt{(3.3\times10^{-3})(10^{-7})}}=5.50\times10^4$ $\to$ $\boldsymbol{f_0=8.76}$\,\textbf{kHz}\\[1pt]
+\jwb $\dfrac{R}{2L}=\dfrac{1000}{6.6\times10^{-3}}=1.515\times10^5$;\; $\dfrac{1}{LC}=3.03\times10^9$\\[1pt]
+\phantom{\jwb} $\sqrt{(1.515\times10^5)^2+3.03\times10^9}=1.612\times10^5$\\
+\jwb $\omega_L=1.612\times10^5-1.515\times10^5=9.69\times10^3$ $\to$ $\boldsymbol{f_L=1.54}$\,\textbf{kHz}\\
+\jwb $\omega_H=1.612\times10^5+1.515\times10^5=3.13\times10^5$ $\to$ $\boldsymbol{f_H=49.8}$\,\textbf{kHz}\\
+\jwb BW $=f_H-f_L=\dfrac{R}{2\pi L}=\boldsymbol{48.2}$\,\textbf{kHz};\; $Q=\dfrac{f_0}{\mathrm{BW}}=\dfrac{8.76}{48.2}=\boldsymbol{0.18}$\\[1pt]
+\jwb di $f_L$: $X_L=32\,\Omega$, $X_C=1032\,\Omega$, $\tan\theta=\frac{32-1032}{1000}=-1$ $\to$ $\boldsymbol{\theta=-45^\circ}$ (kapasitif)
+\end{rbox}
+
+% ---------------------------------------------------------------- P3
+\begin{rbox}{P3. LD3 Tugas 2.1.2--2.1.3: yang tampil di osiloskop}
+\soal{AFG di $f_L$ lalu di $f_0$ ($V_{in}=2$\,Vpp). Berapa $V_R$, atenuasi, beda fase, $\Delta t$?}
+\jwb di $f_L=1.54$\,kHz: $V_R=0.707\times2=\boldsymbol{1.41}$\,\textbf{Vpp}, $20\log0.707=\boldsymbol{-3}$\,\textbf{dB}, $45^\circ$, $V_R$ \emph{lead} $V_{in}$;\; $T=649\,\mu$s, $\Delta t=\frac{45}{360}T=\boldsymbol{81\,\mu}$\textbf{s}\\
+\jwb di $f_0=8.76$\,kHz: $Z=R$ $\to$ $V_R=\boldsymbol{2}$\,\textbf{Vpp}, $\boldsymbol{0}$\,\textbf{dB}, $\boldsymbol{0^\circ}$ (dua gelombang berimpit)\\
+\jwb di $f_H=49.8$\,kHz: 1.41\,Vpp, $-3$\,dB, $45^\circ$, $V_R$ \emph{lag};\; $\Delta t=\frac{T}{8}=2.5\,\mu$s
+\begin{itemize}
+\item Nyata: puncak $V_R=V_{in}\frac{R}{R+r_L}$ sedikit $<2$\,Vpp
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- P4
+\begin{rbox}{P4. LD2 Tugas 2.2.1, 2.2.4, 2.2.6: step RLC 1\,$\Omega$, 3.3\,mH, 10\,nF}
+\soal{Ekspresi $v_C(t)$, damping ratio, frekuensi natural. Lalu $R\to10\,\Omega$; lalu $C\to10\,\mu$F.}
+\jwb $\alpha=\dfrac{R}{2L}=151.5$\,s$^{-1}$;\; $\omega_0=\dfrac{1}{\sqrt{LC}}=1.74\times10^5$\,rad/s $\to$ $\boldsymbol{f_0=27.7}$\,\textbf{kHz}\\[1pt]
+\jwb $\zeta=\dfrac{\alpha}{\omega_0}=\boldsymbol{8.7\times10^{-4}}<1$ $\to$ \textbf{underdamped} ($R_{krit}=2\sqrt{L/C}=1.15$\,k$\Omega$)\\[1pt]
+\jwb $v_C(t)=V_S\big[1-e^{-\alpha t}(\cos\omega_dt+\frac{\alpha}{\omega_d}\sin\omega_dt)\big]$, $\omega_d\approx\omega_0$; ringing 27.7\,kHz, hilang $\approx5/\alpha=33$\,ms
+\begin{itemize}
+\item $R=10\,\Omega$: $\alpha=1515$, $\zeta=8.7\times10^{-3}$: frekuensi ringing \textbf{tetap}, redam $10\times$ lebih cepat (3.3\,ms)
+\item $C=10\,\mu$F ($R=1$): $\omega_0=5505$ $\to$ $f_0=\boldsymbol{876}$\,\textbf{Hz} ($\div\sqrt{1000}$), $\alpha$ tetap, $\zeta=0.028$, $R_{krit}=36\,\Omega$: ringing lebih lambat, selubung sama
+\item Bench: $R_{tot}\approx1+50+r_L$ $\to$ $\zeta\approx0.044$, ringing hilang $<1$\,ms (masih under)
+\end{itemize}
+\end{rbox}
+
+% ---------------------------------------------------------------- P5
+\begin{rbox}{P5. Unit 4 (PCB): 10\,k$\Omega$ -- 1.2\,nF -- 5.6\,$\mu$H -- 1.2\,nF}
+\soal{Filter jenis apa? Berapa $f_c$? Perkirakan $V_{out}$ pada tabel 1--27\,kHz ($V_{in}=2$\,Vpp).}
+\jwb $X_L=2\pi(27\text{k})(5.6\,\mu)=0.95\,\Omega\ll10$\,k$\Omega$ $\to$ L $\approx$ kawat, $C=C_1+C_2=2.4$\,nF $\to$ \textbf{LPF RC}\\
+\jwb $f_c=\dfrac{1}{2\pi(10^4)(2.4\times10^{-9})}=\boldsymbol{6.63}$\,\textbf{kHz}\\[1pt]
+\jwb $V_{out}=\dfrac{2}{\sqrt{1+(f/6.63\text{k})^2}}$: 1\,k $\to$ 1.98;\; 6.63\,k $\to$ 1.41;\; 10\,k $\to$ 1.11;\; 27\,k $\to$ 0.48\,Vpp ($-12.4$\,dB)
+\begin{itemize}
+\item Resonansi L dgn $C_1,C_2$ seri (0.6\,nF): 2.75\,MHz, jauh di luar tabel
+\end{itemize}
+\end{rbox}
+
+{\bfseries B. Tambahan (variasi yang mungkin ditanya)}
+
+% ---------------------------------------------------------------- P6
+\begin{rbox}{P6. R diganti 100\,$\Omega$ ($L$, $C$ tetap 3.3\,mH, 100\,nF)}
+\soal{Apa yang berubah? Hitung $f_0$, BW, $Q$, $f_L$, $f_H$.}
+\jwb $f_0$ \textbf{tetap} 8.76\,kHz (tidak ada $R$);\; BW $=\dfrac{100}{2\pi(3.3\times10^{-3})}=\boldsymbol{4.82}$\,\textbf{kHz}\\[1pt]
+\jwb $Q=\dfrac1R\sqrt{\dfrac LC}=\dfrac{181.7}{100}=\boldsymbol{1.82}$ ($10\times$ lebih tajam)\\[1pt]
+\jwb $\frac{R}{2L}=1.515\times10^4$;\; $\sqrt{(1.515\times10^4)^2+3.03\times10^9}=5.710\times10^4$\\
+\phantom{\jwb} $\omega_L=4.194\times10^4\to\boldsymbol{f_L=6.68}$\,\textbf{kHz};\; $\omega_H=7.225\times10^4\to\boldsymbol{f_H=11.5}$\,\textbf{kHz}
+\end{rbox}
+
+% ---------------------------------------------------------------- P7
+\begin{rbox}{P7. Kebalikan: dari hasil ukur ke komponen}
+\soal{Terukur $f_L=6.5$\,kHz, $f_H=11.8$\,kHz, $L=3.3$\,mH, $R=100\,\Omega$. Di $f_0$: $V_{in}=2.00$, $V_R=1.82$\,Vpp. Cari $f_0$, BW, $Q$, $R_{tot}$, $C$, $r_L$.}
+\jwb $f_0=\sqrt{f_Lf_H}=\sqrt{6.5\times11.8}=\boldsymbol{8.76}$\,\textbf{kHz} (bukan rata-rata 9.15\,k)\\
+\jwb BW $=11.8-6.5=\boldsymbol{5.3}$\,\textbf{kHz};\; $Q=\dfrac{8.76}{5.3}=\boldsymbol{1.65}$\\[1pt]
+\jwb $R_{tot}=2\pi L\cdot\mathrm{BW}=2\pi(3.3\times10^{-3})(5300)=\boldsymbol{110\,\Omega}$\\
+\jwb $C=\dfrac{1}{(2\pi f_0)^2L}=\dfrac{1}{(5.50\times10^4)^2(3.3\times10^{-3})}=\boldsymbol{100}$\,\textbf{nF}\\[1pt]
+\jwb $r_L=R\big(\frac{V_{in}}{V_R}-1\big)=100\big(\frac{2.00}{1.82}-1\big)=\boldsymbol{9.9\,\Omega}$ $\Rightarrow$ $100+10=110\,\Omega$ cocok; atenuasi di $f_0$: $20\log\frac{1.82}{2}=-0.82$\,dB
+\end{rbox}
+
+% ---------------------------------------------------------------- P8
+\begin{rbox}{P8. Atenuasi \& fase di $f$ sembarang (1\,k$\Omega$, 3.3\,mH, 100\,nF)}
+\soal{AFG 20\,kHz, 2\,Vpp. Hitung $Z$, $V_R$, dB, beda fase, sifat rangkaian.}
+\jwb $X_L=2\pi(2\times10^4)(3.3\times10^{-3})=415\,\Omega$;\; $X_C=\dfrac{1}{2\pi(2\times10^4)(10^{-7})}=79.6\,\Omega$\\[1pt]
+\jwb $Z=\sqrt{1000^2+(415-79.6)^2}=\boldsymbol{1055\,\Omega}$;\; $\dfrac{V_R}{V_{in}}=\dfrac{R}{Z}=0.948$ $\to$ $\boldsymbol{1.90}$\,\textbf{Vpp}\\[1pt]
+\jwb $A=20\log0.948=\boldsymbol{-0.46}$\,\textbf{dB};\; $\theta=\arctan\frac{335}{1000}=\boldsymbol{+18.5^\circ}$\\
+\jwb $f>f_0$ $\to$ \textbf{induktif}, $I$ (dan $V_R$) \emph{lag} $V_{in}$;\; $\Delta t=\frac{18.5}{360}\cdot50\,\mu\text{s}=2.6\,\mu$s
+\end{rbox}
+
+% ---------------------------------------------------------------- P9
+\begin{rbox}{P9. Desain: pilih komponen}
+\soal{Punya $L=3.3$\,mH. Minta $f_0\approx5$\,kHz dan $Q=2$. Pilih $C$ dan $R$.}
+\jwb $C=\dfrac{1}{(2\pi f_0)^2L}=\dfrac{1}{(3.14\times10^4)^2(3.3\times10^{-3})}=307$\,nF $\to$ pakai \textbf{330\,nF} ($f_0=4.82$\,kHz)\\[1pt]
+\jwb $\sqrt{L/C}=\sqrt{\dfrac{3.3\times10^{-3}}{3.3\times10^{-7}}}=100\,\Omega$;\; $R=\dfrac{1}{Q}\sqrt{\dfrac LC}=\boldsymbol{50\,\Omega}$ (total, termasuk $r_L$)\\[1pt]
+\jwb cek: BW $=\frac{50}{2\pi L}=2.41$\,kHz, $Q=4.82/2.41=2$\quad$|$\quad Minta BW saja: $R=2\pi L\cdot\mathrm{BW}$
+\end{rbox}
+
+% ---------------------------------------------------------------- P10
+\begin{rbox}{P10. Output dipindah ke C atau L ($R=100\,\Omega$, $Q=1.82$)}
+\soal{$V_{in}=2$\,Vpp di $f_0$. Berapa $V_C$? Jenis filter tiap output?}
+\jwb $V_C=V_L=Q\,V_{in}=1.82\times2=\boldsymbol{3.63}$\,\textbf{Vpp} (lebih besar dari input!), $V_C$ lag $90^\circ$, $V_L$ lead $90^\circ$ thd $V_{in}$\\
+\jwb di C = LPF (DC: $V_C=V_{in}$);\; di L = HPF;\; di R = BPF;\; di L+C = BSF ($\approx0$ di $f_0$)\\
+\jwb dgn $R=1$\,k$\Omega$ ($Q=0.18$): $V_C=0.36$\,Vpp di $f_0$, tidak ada puncak
+\end{rbox}
+
+% ---------------------------------------------------------------- P11
+\begin{rbox}{P11. Dari bacaan osiloskop ke dB, fase, \% error}
+\soal{$f=1.54$\,kHz: CH1 $=2.00$\,Vpp, CH2 ($V_R$) $=1.40$\,Vpp, cursor $\Delta t=80\,\mu$s, puncak CH2 lebih kiri. Teori $f_0=8.76$\,kHz, terukur 8.50\,kHz.}
+\jwb $A=20\log\dfrac{1.40}{2.00}=20\log0.70=\boldsymbol{-3.1}$\,\textbf{dB} $\to$ ini titik cutoff\\[1pt]
+\jwb $T=\dfrac{1}{1540}=649\,\mu$s;\; $\theta=\dfrac{80}{649}\times360^\circ=\boldsymbol{44.4^\circ}$, CH2 \emph{lead} $\to$ kapasitif ($f<f_0$)\\[1pt]
+\jwb error fase $=\frac{|44.4-45|}{45}=1.4\,\%$;\; error $f_0=\frac{|8.50-8.76|}{8.76}\times100=\boldsymbol{3.0\,\%}$ (toleransi L, C)
+\end{rbox}
+
+% ---------------------------------------------------------------- P12
+\begin{rbox}{P12. Setting AFG \& RL orde 1}
+\soal{(a) Bangkitkan $v=1+0.8\sin(2\pi\,1000\,t)$\,V. (b) RL 1\,k$\Omega$, 3.3\,mH: $f_c$, $\tau$?}
+\jwb (a) Sine, Freq 1\,kHz, Amp $=2\times0.8=\boldsymbol{1.6}$\,\textbf{Vpp}, Offset \textbf{1\,V}, Phase $0^\circ$, Load HighZ. Osc DC coupling: maks 1.8\,V, min 0.2\,V; AC coupling: $\pm0.8$\,V\\
+\jwb (b) $f_c=\dfrac{R}{2\pi L}=\boldsymbol{48.2}$\,\textbf{kHz} (= BW di P2), $\tau=\dfrac LR=3.3\,\mu$s; out di L = HPF, di R = LPF
+\end{rbox}
+
+% ---------------------------------------------------------------- lisan
+\begin{rbox}{Pertanyaan lisan (jawab 1 kalimat)}
+\begin{itemize}
+\item \emph{$R$ dinaikkan?} $f_0$ tetap, BW naik, $Q$ turun (puncak melebar)
+\item \emph{Kenapa $-3$\,dB?} titik setengah daya: $P\propto V^2$, $0.707^2=0.5$
+\item \emph{Kenapa $Q$ ukur $<$ hitung?} ada $r_L$ (+50\,$\Omega$ AFG) $\to$ $R_{tot}$ lebih besar
+\item \emph{Kenapa $f_0$ dicari pakai fase?} $Q$ kecil $\to$ puncak datar, tapi fase lewat $0^\circ$ dgn tajam
+\item \emph{Di $f_0$, $V_L$ dan $V_C$?} sama besar ($QV_{in}$), beda $180^\circ$, saling meniadakan
+\item \emph{$f<f_0$ / $f>f_0$?} kapasitif ($I$ lead) / induktif ($I$ lag)
+\item \emph{Kenapa $f_0\neq\frac{f_L+f_H}{2}$?} kurva simetris di skala log: $f_0=\sqrt{f_Lf_H}$
+\end{itemize}
+\end{rbox}
+
+\end{multicols}
 \end{document}
